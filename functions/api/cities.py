@@ -1,0 +1,47 @@
+# (name, latitude, longitude) -- edit freely; every city costs 2 Firestore writes/hour.
+# 115 cities -> ~5,500 writes/day, well under the 20,000/day free quota (hard cap ~400 cities).
+CITIES = [
+    ("Delhi", 28.61, 77.21), ("Mumbai", 19.08, 72.88), ("Kolkata", 22.57, 88.36),
+    ("Chennai", 13.08, 80.27), ("Bengaluru", 12.97, 77.59), ("Hyderabad", 17.39, 78.49),
+    ("Ahmedabad", 23.02, 72.57), ("Pune", 18.52, 73.86), ("Surat", 21.17, 72.83),
+    ("Jaipur", 26.91, 75.79), ("Lucknow", 26.85, 80.95), ("Kanpur", 26.45, 80.35),
+    ("Nagpur", 21.15, 79.09), ("Indore", 22.72, 75.86), ("Bhopal", 23.26, 77.41),
+    ("Visakhapatnam", 17.69, 83.22), ("Patna", 25.59, 85.14), ("Vadodara", 22.31, 73.18),
+    ("Ghaziabad", 28.67, 77.45), ("Ludhiana", 30.90, 75.86), ("Agra", 27.18, 78.01),
+    ("Nashik", 19.99, 73.79), ("Faridabad", 28.41, 77.31), ("Meerut", 28.98, 77.71),
+    ("Rajkot", 22.30, 70.80), ("Varanasi", 25.32, 82.97), ("Srinagar", 34.08, 74.80),
+    ("Amritsar", 31.63, 74.87), ("Chandigarh", 30.73, 76.78), ("Panchkula", 30.69, 76.86),
+    ("Patiala", 30.34, 76.39), ("Jalandhar", 31.33, 75.58), ("Aurangabad", 19.88, 75.34),
+    ("Dhanbad", 23.80, 86.43), ("Ranchi", 23.34, 85.31), ("Jamshedpur", 22.80, 86.20),
+    ("Gwalior", 26.22, 78.18), ("Jabalpur", 23.18, 79.99), ("Coimbatore", 11.02, 76.96),
+    ("Madurai", 9.93, 78.12), ("Vijayawada", 16.51, 80.65), ("Jodhpur", 26.24, 73.02),
+    ("Raipur", 21.25, 81.63), ("Kota", 25.18, 75.84), ("Guwahati", 26.14, 91.74),
+    ("Thiruvananthapuram", 8.52, 76.94), ("Kochi", 9.93, 76.27), ("Kozhikode", 11.26, 75.78),
+    ("Mysuru", 12.30, 76.64), ("Mangaluru", 12.91, 74.86), ("Hubballi", 15.36, 75.12),
+    ("Belagavi", 15.85, 74.50), ("Solapur", 17.66, 75.91), ("Kolhapur", 16.70, 74.24),
+    ("Thane", 19.22, 72.98), ("Navi Mumbai", 19.03, 73.03), ("Amravati", 20.93, 77.75),
+    ("Prayagraj", 25.44, 81.85), ("Gorakhpur", 26.76, 83.37), ("Bareilly", 28.35, 79.43),
+    ("Aligarh", 27.88, 78.08), ("Moradabad", 28.84, 78.78), ("Saharanpur", 29.96, 77.55),
+    ("Noida", 28.54, 77.39), ("Gurugram", 28.46, 77.03), ("Dehradun", 30.32, 78.03),
+    ("Haridwar", 29.95, 78.16), ("Shimla", 31.10, 77.17), ("Jammu", 32.73, 74.87),
+    ("Bhubaneswar", 20.30, 85.82), ("Cuttack", 20.46, 85.88), ("Rourkela", 22.26, 84.85),
+    ("Gaya", 24.80, 85.00), ("Muzaffarpur", 26.12, 85.39), ("Bhagalpur", 25.24, 86.97),
+    ("Asansol", 23.68, 86.98), ("Durgapur", 23.55, 87.32), ("Siliguri", 26.73, 88.43),
+    ("Howrah", 22.59, 88.26), ("Imphal", 24.82, 93.94), ("Shillong", 25.58, 91.89),
+    ("Agartala", 23.83, 91.28), ("Aizawl", 23.73, 92.72), ("Kohima", 25.67, 94.11),
+    ("Itanagar", 27.09, 93.62), ("Gangtok", 27.33, 88.61), ("Dibrugarh", 27.48, 94.91),
+    ("Panaji", 15.50, 73.83), ("Puducherry", 11.94, 79.81), ("Tiruchirappalli", 10.79, 78.69),
+    ("Salem", 11.66, 78.15), ("Tirunelveli", 8.73, 77.70), ("Vellore", 12.92, 79.13),
+    ("Warangal", 17.98, 79.60), ("Guntur", 16.31, 80.44), ("Nellore", 14.44, 79.99),
+    ("Tirupati", 13.63, 79.42), ("Udaipur", 24.58, 73.71), ("Ajmer", 26.45, 74.64),
+    ("Bikaner", 28.02, 73.31), ("Bhilai", 21.21, 81.38), ("Bilaspur", 22.08, 82.14),
+    ("Ujjain", 23.18, 75.78), ("Rohtak", 28.90, 76.61), ("Panipat", 29.39, 76.97),
+    ("Hisar", 29.15, 75.72), ("Ambala", 30.38, 76.78), ("Karnal", 29.69, 76.99),
+    ("Bathinda", 30.21, 74.95), ("Jhansi", 25.45, 78.57), ("Mathura", 27.49, 77.67),
+    ("Firozabad", 27.15, 78.40), ("Gandhinagar", 23.22, 72.65), ("Bhavnagar", 21.76, 72.15),
+    ("Jamnagar", 22.47, 70.07), ("Port Blair", 11.62, 92.73), ("Leh", 34.15, 77.58),
+]
+
+
+def city_id(name: str) -> str:
+    return name.lower().replace(" ", "-")
