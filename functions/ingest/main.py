@@ -6,6 +6,7 @@ Triggered hourly by Cloud Scheduler. For every city it stores:
 Document IDs are deterministic (UTC hour), so retries overwrite instead of duplicating.
 """
 import json
+import os
 import time
 from datetime import datetime, timezone
 
@@ -58,11 +59,28 @@ def hour_key(ts):
     return utc(ts).strftime("%Y%m%dT%H")
 
 
+def notify_alert(readings):
+    """Hand the latest readings to the alert function. Failure never fails the ingest."""
+    url = os.environ.get("ALERT_URL")
+    if not url or not readings:
+        return
+    try:
+        import google.auth.transport.requests
+        import google.oauth2.id_token
+        token = google.oauth2.id_token.fetch_id_token(google.auth.transport.requests.Request(), url)
+        r = requests.post(url, json={"readings": readings}, timeout=90,
+                          headers={"Authorization": f"Bearer {token}"})
+        r.raise_for_status()
+    except Exception as e:
+        log("WARNING", "alert call failed", error=str(e))
+
+
 @functions_framework.http
 def ingest(request):
     started = time.time()
     writes = []  # (collection, doc_id, data)
     errors = []
+    readings = []
 
     for i in range(0, len(CITIES), CHUNK):
         chunk = CITIES[i:i + CHUNK]
@@ -94,6 +112,7 @@ def ingest(request):
                 wc = w["current"]
                 weather = {k: wc.get(k) for k in WX_CURRENT}
 
+            readings.append({"city_id": cid, "city": name, "us_aqi": cur.get("us_aqi"), "ts": hour_ts})
             writes.append(("observations", f"{cid}_{hour_key(hour_ts)}", {
                 "city_id": cid, "city": name, "lat": lat, "lon": lon,
                 "ts": utc(hour_ts),
@@ -126,6 +145,8 @@ def ingest(request):
         for col, doc_id, data in writes[i:i + 400]:
             batch.set(db.collection(col).document(doc_id), data)
         batch.commit()
+
+    notify_alert(readings)
 
     summary = {
         "cities": len(CITIES), "documents_written": len(writes),

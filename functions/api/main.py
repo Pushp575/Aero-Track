@@ -1,0 +1,120 @@
+"""AeroTrack read-only query API (Cloud Run functions, Python).
+
+Routes: /cities /latest /history /forecast /accuracy /map /alerts
+Uses direct document gets by deterministic ID, so no composite indexes are needed.
+"""
+import json
+import time
+from datetime import datetime, timedelta, timezone
+
+import functions_framework
+from google.cloud import firestore
+
+from cities import CITIES, city_id
+
+db = firestore.Client()
+NAMES = {city_id(c[0]): c for c in CITIES}
+CACHE = {}
+
+
+def iso(o):
+    return o.isoformat() if hasattr(o, "isoformat") else str(o)
+
+
+def respond(payload, status=200, max_age=300):
+    return (json.dumps(payload, default=iso), status, {
+        "Content-Type": "application/json",
+        "Access-Control-Allow-Origin": "*",
+        "Cache-Control": f"public, max-age={max_age}",
+    })
+
+
+def hk(dt):
+    return dt.strftime("%Y%m%dT%H")
+
+
+def now_hour():
+    return datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0)
+
+
+def cached(key, ttl, fn):
+    hit = CACHE.get(key)
+    if hit and hit[0] > time.time():
+        return hit[1]
+    val = fn()
+    CACHE[key] = (time.time() + ttl, val)
+    return val
+
+
+def newest(collection, cid):
+    base = now_hour()
+    for k in range(4):
+        snap = db.collection(collection).document(f"{cid}_{hk(base - timedelta(hours=k))}").get()
+        if snap.exists:
+            return snap.to_dict()
+    return None
+
+
+def history(cid, hours):
+    base = now_hour()
+    refs = [db.collection("observations").document(f"{cid}_{hk(base - timedelta(hours=k))}")
+            for k in range(hours)]
+    docs = [s.to_dict() for s in db.get_all(refs) if s.exists]
+    return sorted(docs, key=lambda d: d["ts"])
+
+
+def heatmap():
+    base, out, pending = now_hour(), {}, dict(NAMES)
+    for k in range(3):
+        if not pending:
+            break
+        key = hk(base - timedelta(hours=k))
+        refs = [db.collection("observations").document(f"{cid}_{key}") for cid in pending]
+        for s in db.get_all(refs):
+            if s.exists:
+                d = s.to_dict()
+                out[d["city_id"]] = {k2: d.get(k2) for k2 in
+                                     ("city_id", "city", "lat", "lon", "us_aqi", "pm2_5", "ts")}
+                pending.pop(d["city_id"], None)
+    return list(out.values())
+
+
+@functions_framework.http
+def api(request):
+    if request.method == "OPTIONS":
+        return ("", 204, {"Access-Control-Allow-Origin": "*",
+                          "Access-Control-Allow-Methods": "GET", "Access-Control-Allow-Headers": "*"})
+    path = request.path.rstrip("/")
+    if path.startswith("/api"):
+        path = path[4:]
+    cid = (request.args.get("city") or "").lower()
+
+    if path in ("", "/cities"):
+        return respond([{"city_id": city_id(n), "city": n, "lat": la, "lon": lo}
+                        for n, la, lo in CITIES], max_age=3600)
+    if path == "/map":
+        return respond(cached("map", 600, heatmap), max_age=600)
+    if path == "/alerts":
+        docs = [d.to_dict() for d in db.collection("alert_state").where("active", "==", True).stream()]
+        return respond(docs, max_age=120)
+
+    if cid not in NAMES:
+        return respond({"error": "unknown or missing ?city="}, 404, 0)
+
+    if path == "/latest":
+        d = cached(f"latest:{cid}", 300, lambda: newest("observations", cid))
+        return respond(d, 200, 300) if d else respond({"error": "no data yet"}, 404, 0)
+    if path == "/history":
+        try:
+            hours = max(1, min(int(request.args.get("hours", 72)), 168))
+        except ValueError:
+            hours = 72
+        return respond(cached(f"hist:{cid}:{hours}", 300, lambda: history(cid, hours)))
+    if path == "/forecast":
+        d = cached(f"fc:{cid}", 300, lambda: newest("forecasts", cid))
+        return respond(d, 200, 300) if d else respond({"error": "no forecast yet"}, 404, 0)
+    if path == "/accuracy":
+        snap = db.collection("evaluations").document(cid).get()
+        return respond(snap.to_dict(), 200, 600) if snap.exists else respond(
+            {"error": "no evaluation yet"}, 404, 0)
+    return respond({"error": "not found"}, 404, 0)
