@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AeroTrack - India Air Quality</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css">
+<style>
+:root{--bg:#0f1720;--card:#18222e;--text:#e8eef4;--muted:#8fa3b5;--line:#2a3948;--accent:#4aa3ff}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 system-ui,Segoe UI,Roboto,sans-serif}
+header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;padding:14px 20px;border-bottom:1px solid var(--line)}
+header h1{margin:0;font-size:20px;flex:1}
+select,button{background:var(--card);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:8px 12px;font:inherit}
+button{cursor:pointer}button:hover{border-color:var(--accent)}
+main{max-width:1200px;margin:0 auto;padding:16px;display:grid;gap:16px;grid-template-columns:repeat(12,1fr)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;min-width:0}
+.c4{grid-column:span 4}.c6{grid-column:span 6}.c8{grid-column:span 8}.c12{grid-column:span 12}
+@media(max-width:850px){.c4,.c6,.c8{grid-column:span 12}}
+h2{margin:0 0 10px;font-size:14px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
+.big{font-size:64px;font-weight:700;line-height:1}
+.pill{display:inline-block;padding:3px 10px;border-radius:99px;color:#000;font-weight:600;margin-top:8px}
+.kv{display:grid;grid-template-columns:1fr 1fr;gap:6px 16px}.kv span:nth-child(odd){color:var(--muted)}
+.chart{height:260px}#map{height:420px;border-radius:8px}
+#banner{display:none;margin:16px auto 0;max-width:1168px;padding:12px 16px;border-radius:10px;background:#5b1d1d;border:1px solid #e74c3c}
+table{width:100%;border-collapse:collapse}th,td{text-align:right;padding:6px 8px;border-bottom:1px solid var(--line)}th:first-child,td:first-child{text-align:left}
+th{color:var(--muted);font-weight:500}.muted{color:var(--muted)}a{color:var(--accent)}
+#toast{position:fixed;bottom:16px;right:16px;background:var(--card);border:1px solid var(--accent);padding:10px 14px;border-radius:8px;display:none}
+</style>
+</head>
+<body>
+<header>
+  <h1>AeroTrack <span class="muted" style="font-weight:400">- India air quality, history and forecast accuracy</span></h1>
+  <select id="city" aria-label="City"></select>
+  <button id="alertCity">Alert me: this city</button>
+  <button id="alertAll">Alert me: all cities</button>
+</header>
+<div id="banner"></div>
+<main>
+  <section class="card c4"><h2>Live US AQI</h2><div class="big" id="aqi">-</div><div class="pill" id="cat">-</div><div class="muted" id="when" style="margin-top:8px"></div></section>
+  <section class="card c4"><h2>Pollutants (ug/m3)</h2><div class="kv" id="poll"></div></section>
+  <section class="card c4"><h2>Weather</h2><div class="kv" id="wx"></div></section>
+  <section class="card c6"><h2>AQI trend - last 72 h</h2><div class="chart"><canvas id="trend"></canvas></div></section>
+  <section class="card c6"><h2>PM2.5 trend - last 72 h</h2><div class="chart"><canvas id="pm"></canvas></div></section>
+  <section class="card c12"><h2>Actual (last 24 h) and forecast (next 24 h) - US AQI</h2><div class="chart"><canvas id="fc"></canvas></div></section>
+  <section class="card c8"><h2>Forecast accuracy (forecast vs what was later measured)</h2><div id="acc" class="muted">Loading...</div></section>
+  <section class="card c4"><h2>Error by lead time (AQI MAE)</h2><div class="chart" style="height:200px"><canvas id="accChart"></canvas></div></section>
+  <section class="card c12"><h2>AQI map - latest reading, all cities (click a dot)</h2><div id="map"></div></section>
+  <section class="card c6"><h2>Download dataset (Cloud Storage)</h2><div id="datasets" class="muted">Loading...</div></section>
+  <section class="card c6"><h2>System status</h2><div class="kv" id="status"></div></section>
+</main>
+<div id="toast"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging-compat.js"></script>
+<script src="/firebase-config.js"></script>
+<script>
+const API = "/api";
+const $ = id => document.getElementById(id);
+const fmt = ts => new Date(ts).toLocaleString("en-IN", {timeZone: "Asia/Kolkata", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", hour12: false});
+const num = (v, d = 1) => v == null ? "-" : Number(v).toFixed(d);
+let activeAlerts = [], map, charts = {};
+
+async function get(path) {
+  const r = await fetch(API + path);
+  if (!r.ok) throw new Error(path + " " + r.status);
+  return r.json();
+}
+function cat(a) {
+  if (a == null) return {l: "No data", c: "#667"};
+  if (a <= 50) return {l: "Good", c: "#2ecc71"};
+  if (a <= 100) return {l: "Moderate", c: "#f1c40f"};
+  if (a <= 150) return {l: "Unhealthy for sensitive groups", c: "#e67e22"};
+  if (a <= 200) return {l: "Unhealthy", c: "#e74c3c"};
+  if (a <= 300) return {l: "Very unhealthy", c: "#b070d0"};
+  return {l: "Hazardous", c: "#c0392b"};
+}
+function kv(el, pairs) {
+  el.replaceChildren();
+  for (const [k, v] of pairs) {
+    const a = document.createElement("span"), b = document.createElement("span");
+    a.textContent = k; b.textContent = v; el.append(a, b);
+  }
+}
+function draw(id, type, data, y = {}) {
+  if (charts[id]) charts[id].destroy();
+  charts[id] = new Chart($(id), {type, data, options: {
+    responsive: true, maintainAspectRatio: false, animation: false,
+    plugins: {legend: {labels: {color: "#cfd9e2"}}},
+    scales: {x: {ticks: {color: "#8fa3b5", maxTicksLimit: 8}, grid: {color: "#223"}},
+             y: {ticks: {color: "#8fa3b5"}, grid: {color: "#223"}, ...y}}}});
+}
+function toast(msg) { const t = $("toast"); t.textContent = msg; t.style.display = "block"; setTimeout(() => t.style.display = "none", 4000); }
+
+async function loadCity(cid) {
+  const [latest, hist, fc, acc] = await Promise.all([
+    get("/latest?city=" + cid).catch(() => null), get("/history?city=" + cid + "&hours=72").catch(() => []),
+    get("/forecast?city=" + cid).catch(() => null), get("/accuracy?city=" + cid).catch(() => null)]);
+  const c = cat(latest && latest.us_aqi);
+  $("aqi").textContent = latest ? latest.us_aqi : "-";
+  $("cat").textContent = c.l; $("cat").style.background = c.c;
+  $("when").textContent = latest ? "Hour of " + fmt(latest.ts) + " IST" : "No data yet";
+  kv($("poll"), [["PM2.5", num(latest && latest.pm2_5)], ["PM10", num(latest && latest.pm10)], ["NO2", num(latest && latest.no2)],
+                 ["SO2", num(latest && latest.so2)], ["O3", num(latest && latest.o3)], ["CO", num(latest && latest.co, 0)]]);
+  const w = (latest && latest.weather) || {};
+  kv($("wx"), [["Temperature", num(w.temperature_2m) + " C"], ["Humidity", num(w.relative_humidity_2m, 0) + " %"],
+               ["Wind", num(w.wind_speed_10m) + " km/h"], ["Pressure", num(w.pressure_msl, 0) + " hPa"], ["Rain", num(w.precipitation) + " mm"]]);
+
+  const labels = hist.map(h => fmt(h.ts));
+  draw("trend", "line", {labels, datasets: [{label: "US AQI", data: hist.map(h => h.us_aqi), borderColor: "#4aa3ff", pointRadius: 0, tension: .25}]});
+  draw("pm", "line", {labels, datasets: [{label: "PM2.5", data: hist.map(h => h.pm2_5), borderColor: "#e67e22", pointRadius: 0, tension: .25}]});
+
+  const H = hist.slice(-24), F = fc ? fc.hours : [];
+  draw("fc", "line", {labels: [...H.map(h => fmt(h.ts)), ...F.map(h => fmt(h.ts))], datasets: [
+    {label: "Actual", data: [...H.map(h => h.us_aqi), ...F.map(() => null)], borderColor: "#2ecc71", pointRadius: 2},
+    {label: "Forecast", data: [...H.map((h, i) => i === H.length - 1 ? h.us_aqi : null), ...F.map(h => h.us_aqi)], borderColor: "#e74c3c", borderDash: [6, 4], pointRadius: 2}]});
+
+  renderAccuracy(acc);
+  renderBanner(cid);
+}
+function renderAccuracy(acc) {
+  const el = $("acc");
+  if (!acc) { el.textContent = "Not available yet. The evaluation job runs daily and needs about a day of overlapping forecasts and observations."; draw("accChart", "bar", {labels: [], datasets: []}); return; }
+  const rows = [["1", "1 h"], ["6", "6 h"], ["12", "12 h"], ["24", "24 h"], ["all", "All"]];
+  const t = document.createElement("table");
+  t.innerHTML = "<tr><th>Lead</th><th>AQI MAE</th><th>AQI RMSE</th><th>PM2.5 MAE</th><th>PM2.5 RMSE</th><th>Pairs</th></tr>";
+  for (const [k, label] of rows) {
+    const a = (acc[k] || {}).us_aqi, p = (acc[k] || {}).pm2_5, tr = t.insertRow();
+    [label, a ? a.mae : "-", a ? a.rmse : "-", p ? p.mae : "-", p ? p.rmse : "-", a ? a.n : 0].forEach(v => tr.insertCell().textContent = v);
+  }
+  el.replaceChildren(t);
+  const leads = ["1", "6", "12", "24"];
+  draw("accChart", "bar", {labels: leads.map(l => l + " h"), datasets: [{label: "MAE", data: leads.map(l => ((acc[l] || {}).us_aqi || {}).mae), backgroundColor: "#4aa3ff"}]});
+}
+function renderBanner(cid) {
+  const b = $("banner");
+  if (!activeAlerts.length) { b.style.display = "none"; return; }
+  const mine = activeAlerts.find(a => a.city_id === cid);
+  b.textContent = (mine ? "ALERT for this city: AQI is " + mine.aqi + ". " : "") +
+    "Cities currently in alert: " + activeAlerts.map(a => a.city + " (" + a.aqi + ")").join(", ");
+  b.style.display = "block";
+}
+async function loadMap(select) {
+  map = L.map("map").setView([22.5, 79], 5);
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {maxZoom: 9, attribution: "&copy; OpenStreetMap"}).addTo(map);
+  for (const p of await get("/map")) {
+    const m = L.circleMarker([p.lat, p.lon], {radius: 9, color: "#000", weight: 1, fillColor: cat(p.us_aqi).c, fillOpacity: .85}).addTo(map);
+    const tip = document.createElement("div"); tip.textContent = p.city + ": AQI " + p.us_aqi + " (" + cat(p.us_aqi).l + ")";
+    m.bindPopup(tip);
+    m.on("click", () => { select.value = p.city_id; loadCity(p.city_id); });
+  }
+}
+async function loadFooter() {
+  get("/datasets").then(list => {
+    const el = $("datasets");
+    if (!list.length) { el.textContent = "The first nightly archive appears after the archive job runs."; return; }
+    el.replaceChildren(...list.slice(0, 10).map(f => {
+      const a = document.createElement("a"), d = document.createElement("div");
+      a.href = API + "/dataset?file=" + encodeURIComponent(f.file); a.textContent = f.file;
+      d.append(a, " (" + Math.round(f.bytes / 1024) + " KB)"); return d;
+    }));
+  }).catch(() => $("datasets").textContent = "Unavailable");
+  get("/status").then(s => kv($("status"), [
+    ["Cities with data", s.cities_with_data + " / " + s.cities_total],
+    ["Newest observation", s.newest_observation ? fmt(s.newest_observation) + " IST" : "-"],
+    ["Active alerts", s.active_alerts],
+    ["Forecast pairs scored", s.evaluation && s.evaluation.all && s.evaluation.all.us_aqi ? s.evaluation.all.us_aqi.n : "not yet run"]
+  ])).catch(() => {});
+}
+async function enableAlerts(scope) {
+  const cfg = self.FIREBASE_CONFIG;
+  if (!cfg || String(cfg.apiKey).startsWith("REPLACE") || String(self.VAPID_KEY).startsWith("REPLACE")) { toast("Push is not configured yet (firebase-config.js)."); return; }
+  try {
+    if (!firebase.apps.length) firebase.initializeApp(cfg);
+    if (await Notification.requestPermission() !== "granted") { toast("Notifications were blocked."); return; }
+    const reg = await navigator.serviceWorker.register("/firebase-messaging-sw.js");
+    const messaging = firebase.messaging();
+    const token = await messaging.getToken({vapidKey: self.VAPID_KEY, serviceWorkerRegistration: reg});
+    const r = await fetch("/subscribe", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({token, city_id: scope})});
+    if (!r.ok) throw new Error("subscribe " + r.status);
+    messaging.onMessage(m => toast((m.notification && m.notification.title) || "Air quality alert"));
+    toast("Subscribed to alerts for " + (scope === "all" ? "all cities" : scope));
+  } catch (e) { toast("Could not enable alerts: " + e.message); }
+}
+
+(async function init() {
+  const select = $("city");
+  const cities = await get("/cities");
+  for (const c of cities) { const o = document.createElement("option"); o.value = c.city_id; o.textContent = c.city; select.append(o); }
+  select.value = "delhi";
+  select.onchange = () => loadCity(select.value);
+  $("alertCity").onclick = () => enableAlerts(select.value);
+  $("alertAll").onclick = () => enableAlerts("all");
+  activeAlerts = await get("/alerts").catch(() => []);
+  await loadCity(select.value);
+  loadMap(select).catch(() => {});
+  loadFooter();
+})();
+</script>
+</body>
+</html>

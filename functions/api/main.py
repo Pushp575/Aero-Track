@@ -1,9 +1,18 @@
 """AeroTrack read-only query API (Cloud Run functions, Python).
 
-Routes: /cities /latest /history /forecast /accuracy /map /alerts
+Routes (also reachable as /api/... through Firebase Hosting rewrites):
+  /cities                 list of tracked cities
+  /latest?city=delhi      newest observation
+  /history?city=&hours=72 hourly observations
+  /forecast?city=         newest stored 24 h forecast
+  /accuracy?city=         forecast-error metrics written by the evaluate function
+  /map                    latest AQI for every city (heat-map)
+  /alerts                 cities currently in ALERT state
 Uses direct document gets by deterministic ID, so no composite indexes are needed.
 """
 import json
+import os
+import re
 import time
 from datetime import datetime, timedelta, timezone
 
@@ -15,6 +24,33 @@ from cities import CITIES, city_id
 db = firestore.Client()
 NAMES = {city_id(c[0]): c for c in CITIES}
 CACHE = {}
+BUCKET = os.environ.get("ARCHIVE_BUCKET")
+_bucket = None
+
+
+def bucket():
+    global _bucket
+    if _bucket is None:
+        from google.cloud import storage
+        _bucket = storage.Client().bucket(BUCKET)
+    return _bucket
+
+
+def list_datasets():
+    if not BUCKET:
+        return []
+    out = [{"file": b.name.split("/", 1)[1], "bytes": b.size, "updated": b.updated}
+           for b in bucket().client.list_blobs(BUCKET, prefix="daily/") if b.name.endswith(".csv")]
+    return sorted(out, key=lambda x: x["file"], reverse=True)
+
+
+def status():
+    m = cached("map", 600, heatmap)
+    alerts = sum(1 for _ in db.collection("alert_state").where("active", "==", True).stream())
+    ev = db.collection("evaluations").document("_summary").get()
+    return {"cities_total": len(NAMES), "cities_with_data": len(m),
+            "newest_observation": max((p["ts"] for p in m if p.get("ts")), default=None),
+            "active_alerts": alerts, "evaluation": ev.to_dict() if ev.exists else None}
 
 
 def iso(o):
@@ -65,7 +101,7 @@ def history(cid, hours):
 
 def heatmap():
     base, out, pending = now_hour(), {}, dict(NAMES)
-    for k in range(3):
+    for k in range(3):  # fall back to earlier hours for cities not yet written
         if not pending:
             break
         key = hk(base - timedelta(hours=k))
@@ -97,6 +133,22 @@ def api(request):
     if path == "/alerts":
         docs = [d.to_dict() for d in db.collection("alert_state").where("active", "==", True).stream()]
         return respond(docs, max_age=120)
+
+    if path == "/status":
+        return respond(cached("status", 120, status), max_age=120)
+    if path == "/datasets":
+        return respond(cached("datasets", 600, list_datasets), max_age=600)
+    if path == "/dataset":
+        name = request.args.get("file", "")
+        if not BUCKET or not re.fullmatch(r"observations_\d{8}\.csv", name):
+            return respond({"error": "bad file"}, 400, 0)
+        blob = bucket().blob(f"daily/{name}")
+        if not blob.exists():
+            return respond({"error": "not found"}, 404, 0)
+        return (blob.download_as_text(), 200, {
+            "Content-Type": "text/csv", "Access-Control-Allow-Origin": "*",
+            "Content-Disposition": f'attachment; filename="{name}"',
+            "Cache-Control": "public, max-age=600"})
 
     if cid not in NAMES:
         return respond({"error": "unknown or missing ?city="}, 404, 0)
