@@ -1,9 +1,11 @@
 """AeroTrack forecast-verification function (daily Cloud Scheduler job).
 
-For every forecast issued in the last EVAL_HOURS, each predicted hour is matched to
-the observation that later arrived for the same timestamp. Error is reported per lead
-time (1h, 6h, 12h, 24h and overall) for PM2.5 and US AQI as MAE, RMSE and bias.
-Writes evaluations/{city_id} and evaluations/_summary (+ a dated snapshot of the summary).
+Two views of forecast error, per city:
+ 1. vs the model's own later analysis (observations): can be ~0 by construction, kept for transparency.
+ 2. vs OpenAQ ground stations (ground_truth): the independent test. PM2.5 forecast error is reported per
+    lead time (1h, 6h, 12h, 24h, all) next to a persistence baseline (assume PM2.5 stays at its value
+    at the hour the forecast was issued), computed on exactly the same pairs.
+Writes evaluations/{city_id}, evaluations/_summary and a dated summary snapshot.
 """
 import json
 import os
@@ -16,8 +18,10 @@ from google.cloud import firestore
 from cities import CITIES, city_id
 
 WINDOW = int(os.environ.get("EVAL_HOURS", 72))
+MAX_STATION_KM = float(os.environ.get("MAX_STATION_KM", 10))
 LEADS = (1, 6, 12, 24)
 VARS = ("pm2_5", "us_aqi")
+KEYS = [*map(str, LEADS), "all"]
 db = firestore.Client()
 
 
@@ -26,7 +30,11 @@ def hk(dt):
 
 
 def new_buckets():
-    return {b: {v: [] for v in VARS} for b in [*map(str, LEADS), "all"]}
+    return {b: {v: [] for v in VARS} for b in KEYS}
+
+
+def new_station_buckets():
+    return {b: {"forecast": [], "persistence": []} for b in KEYS}
 
 
 def stats(pairs):
@@ -43,6 +51,15 @@ def summarise(buckets):
     return {b: {v: stats(buckets[b][v]) for v in VARS} for b in buckets}
 
 
+def summarise_station(buckets):
+    return {b: {k: stats(v) for k, v in buckets[b].items()} for b in buckets}
+
+
+def forecast_refs(cid, base):
+    return [db.collection("forecasts").document(f"{cid}_{hk(base - timedelta(hours=k))}")
+            for k in range(1, WINDOW + 1)]
+
+
 def evaluate_city(cid, base):
     obs = {}
     refs = [db.collection("observations").document(f"{cid}_{hk(base - timedelta(hours=k))}")
@@ -52,9 +69,7 @@ def evaluate_city(cid, base):
             d = s.to_dict()
             obs[hk(d["ts"])] = d
     buckets = new_buckets()
-    refs = [db.collection("forecasts").document(f"{cid}_{hk(base - timedelta(hours=k))}")
-            for k in range(1, WINDOW + 1)]
-    for s in db.get_all(refs):
+    for s in db.get_all(forecast_refs(cid, base)):
         if not s.exists:
             continue
         for i, h in enumerate(s.to_dict().get("hours", [])):
@@ -72,29 +87,71 @@ def evaluate_city(cid, base):
     return buckets
 
 
+def evaluate_station(cid, base):
+    gt = {}
+    refs = [db.collection("ground_truth").document(f"{cid}_{hk(base - timedelta(hours=k))}")
+            for k in range(WINDOW + 1)]
+    for s in db.get_all(refs):
+        if s.exists:
+            d = s.to_dict()
+            gt[hk(d["ts"])] = d["pm2_5"]
+    buckets = new_station_buckets()
+    if not gt:
+        return buckets
+    for s in db.get_all(forecast_refs(cid, base)):
+        if not s.exists:
+            continue
+        start_val = gt.get(s.id.rsplit("_", 1)[1])  # station value when the forecast was issued
+        if start_val is None:
+            continue  # persistence needs it, and both methods must be scored on the same pairs
+        for i, h in enumerate(s.to_dict().get("hours", [])):
+            actual, pred = gt.get(hk(h["ts"])), h.get("pm2_5")
+            if actual is None or pred is None:
+                continue
+            for key in ("all", str(i + 1)):
+                if key in buckets:
+                    buckets[key]["forecast"].append((pred, actual))
+                    buckets[key]["persistence"].append((start_val, actual))
+    return buckets
+
+
 @functions_framework.http
 def evaluate(request):
     base = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0)
     names = {city_id(n): n for n, _, _ in CITIES}
+    stations = {d.id: d.to_dict() for d in db.collection("stations").stream()
+                if d.id in names and (d.to_dict().get("distance_km") or 0) <= MAX_STATION_KM}
     with ThreadPoolExecutor(8) as pool:
         results = dict(zip(names, pool.map(lambda c: evaluate_city(c, base), names)))
+        st_results = dict(zip(stations, pool.map(lambda c: evaluate_station(c, base), stations)))
 
-    total, now = new_buckets(), firestore.SERVER_TIMESTAMP
+    total, total_st, st_used, now = new_buckets(), new_station_buckets(), 0, firestore.SERVER_TIMESTAMP
     batch = db.batch()
     for cid, b in results.items():
         for key in total:
             for v in VARS:
                 total[key][v].extend(b[key][v])
-        batch.set(db.collection("evaluations").document(cid), {
-            "city_id": cid, "city": names[cid], "window_hours": WINDOW,
-            "computed_at": now, **summarise(b)})
+        doc = {"city_id": cid, "city": names[cid], "window_hours": WINDOW, "computed_at": now, **summarise(b)}
+        st = st_results.get(cid)
+        if st and st["all"]["forecast"]:
+            st_used += 1
+            for key in total_st:
+                for k in ("forecast", "persistence"):
+                    total_st[key][k].extend(st[key][k])
+            meta = stations[cid]
+            doc["vs_stations"] = {
+                "station": {"name": meta.get("location_name"), "distance_km": meta.get("distance_km"),
+                            "location_id": meta.get("location_id")},
+                "leads": summarise_station(st)}
+        batch.set(db.collection("evaluations").document(cid), doc)
     summary = {"window_hours": WINDOW, "cities": len(names), "computed_at": now, **summarise(total)}
+    if st_used:
+        summary["vs_stations"] = {"stations_used": st_used, "leads": summarise_station(total_st)}
     batch.set(db.collection("evaluations").document("_summary"), summary)
     batch.set(db.collection("evaluations").document(f"_summary_{base:%Y%m%d}"), summary)
     batch.commit()
 
-    n = len(total["all"]["us_aqi"])
-    print(json.dumps({"severity": "INFO", "message": "evaluation finished",
-                      "pairs": n, "window_hours": WINDOW}))
-    return (json.dumps({"pairs_compared": n, "window_hours": WINDOW}), 200,
-            {"Content-Type": "application/json"})
+    out = {"model_pairs": len(total["all"]["us_aqi"]), "stations_scored": st_used,
+           "station_pairs": len(total_st["all"]["forecast"]), "window_hours": WINDOW}
+    print(json.dumps({"severity": "INFO", "message": "evaluation finished", **out}))
+    return json.dumps(out), 200, {"Content-Type": "application/json"}

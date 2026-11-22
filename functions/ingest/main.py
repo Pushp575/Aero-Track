@@ -75,6 +75,23 @@ def notify_alert(readings):
         log("WARNING", "alert call failed", error=str(e))
 
 
+def run_groundtruth():
+    """Ask the ground-truth function to pull OpenAQ station data. Never fails the ingest."""
+    url = os.environ.get("GROUNDTRUTH_URL")
+    if not url:
+        return None
+    try:
+        import google.auth.transport.requests
+        import google.oauth2.id_token
+        token = google.oauth2.id_token.fetch_id_token(google.auth.transport.requests.Request(), url)
+        r = requests.post(url, timeout=250, headers={"Authorization": f"Bearer {token}"})
+        r.raise_for_status()
+        return r.json()
+    except Exception as e:
+        log("WARNING", "ground-truth call failed", error=str(e))
+        return None
+
+
 @functions_framework.http
 def ingest(request):
     started = time.time()
@@ -147,10 +164,11 @@ def ingest(request):
         batch.commit()
 
     notify_alert(readings)
+    ground_truth = run_groundtruth()
 
     summary = {
         "cities": len(CITIES), "documents_written": len(writes),
-        "errors": errors, "seconds": round(time.time() - started, 2),
+        "errors": errors, "ground_truth": ground_truth, "seconds": round(time.time() - started, 2),
     }
     log("ERROR" if errors else "INFO", "ingest finished", **summary)
     # non-2xx makes Cloud Scheduler retry; safe because writes are idempotent

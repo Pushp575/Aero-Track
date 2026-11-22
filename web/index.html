@@ -44,11 +44,12 @@ th{color:var(--muted);font-weight:500}.muted{color:var(--muted)}a{color:var(--ac
   <section class="card c6"><h2>PM2.5 trend - last 72 h</h2><div class="chart"><canvas id="pm"></canvas></div></section>
   <section class="card c12"><h2>Actual (last 24 h) and forecast (next 24 h) - US AQI</h2><div class="chart"><canvas id="fc"></canvas></div></section>
   <section class="card c8"><h2>Forecast accuracy (forecast vs what was later measured)</h2><div id="acc" class="muted">Loading...</div></section>
-  <section class="card c4"><h2>Error by lead time (AQI MAE)</h2><div class="chart" style="height:200px"><canvas id="accChart"></canvas></div></section>
+  <section class="card c4"><h2>Error by lead time (MAE)</h2><div class="chart" style="height:200px"><canvas id="accChart"></canvas></div></section>
   <section class="card c12"><h2>AQI map - latest reading, all cities (click a dot)</h2><div id="map"></div></section>
   <section class="card c6"><h2>Download dataset (Cloud Storage)</h2><div id="datasets" class="muted">Loading...</div></section>
   <section class="card c6"><h2>System status</h2><div class="kv" id="status"></div></section>
 </main>
+<p class="muted" style="text-align:center;padding:0 16px 24px">Air-quality model data: Open-Meteo (CAMS). Ground-station data: OpenAQ and its data providers.</p>
 <div id="toast"></div>
 
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
@@ -120,19 +121,36 @@ async function loadCity(cid) {
   renderAccuracy(acc);
   renderBanner(cid);
 }
+const LEADS = [["1", "1 h"], ["6", "6 h"], ["12", "12 h"], ["24", "24 h"], ["all", "All"]];
+function table(headers, rows) {
+  const t = document.createElement("table"), h = t.insertRow();
+  headers.forEach(x => { const c = document.createElement("th"); c.textContent = x; h.append(c); });
+  rows.forEach(r => { const tr = t.insertRow(); r.forEach(v => tr.insertCell().textContent = v); });
+  return t;
+}
+function note(text) { const p = document.createElement("p"); p.className = "muted"; p.textContent = text; return p; }
 function renderAccuracy(acc) {
-  const el = $("acc");
-  if (!acc) { el.textContent = "Not available yet. The evaluation job runs daily and needs about a day of overlapping forecasts and observations."; draw("accChart", "bar", {labels: [], datasets: []}); return; }
-  const rows = [["1", "1 h"], ["6", "6 h"], ["12", "12 h"], ["24", "24 h"], ["all", "All"]];
-  const t = document.createElement("table");
-  t.innerHTML = "<tr><th>Lead</th><th>AQI MAE</th><th>AQI RMSE</th><th>PM2.5 MAE</th><th>PM2.5 RMSE</th><th>Pairs</th></tr>";
-  for (const [k, label] of rows) {
-    const a = (acc[k] || {}).us_aqi, p = (acc[k] || {}).pm2_5, tr = t.insertRow();
-    [label, a ? a.mae : "-", a ? a.rmse : "-", p ? p.mae : "-", p ? p.rmse : "-", a ? a.n : 0].forEach(v => tr.insertCell().textContent = v);
+  const el = $("acc"); el.replaceChildren();
+  if (!acc) {
+    el.append(note("Not available yet. The evaluation job runs daily and needs about a day of overlapping forecasts and observations."));
+    draw("accChart", "bar", {labels: [], datasets: []}); return;
   }
-  el.replaceChildren(t);
-  const leads = ["1", "6", "12", "24"];
-  draw("accChart", "bar", {labels: leads.map(l => l + " h"), datasets: [{label: "MAE", data: leads.map(l => ((acc[l] || {}).us_aqi || {}).mae), backgroundColor: "#4aa3ff"}]});
+  const gs = acc.vs_stations, leads = ["1", "6", "12", "24"], labels = leads.map(l => l + " h");
+  if (gs && gs.leads) {
+    el.append(note("PM2.5 forecast verified against OpenAQ station " + gs.station.name + " (" + gs.station.distance_km + " km away). Persistence assumes PM2.5 stays at its value when the forecast was issued; both are scored on the same pairs."));
+    el.append(table(["Lead", "Forecast MAE", "Forecast RMSE", "Bias", "Persistence MAE", "Pairs"],
+      LEADS.map(([k, l]) => { const f = (gs.leads[k] || {}).forecast, q = (gs.leads[k] || {}).persistence;
+        return [l, f ? f.mae : "-", f ? f.rmse : "-", f ? f.bias : "-", q ? q.mae : "-", f ? f.n : 0]; })));
+    draw("accChart", "bar", {labels, datasets: [
+      {label: "Forecast MAE", data: leads.map(l => ((gs.leads[l] || {}).forecast || {}).mae), backgroundColor: "#4aa3ff"},
+      {label: "Persistence MAE", data: leads.map(l => ((gs.leads[l] || {}).persistence || {}).mae), backgroundColor: "#e67e22"}]});
+    return;
+  }
+  el.append(note("No ground-station verification for this city yet (no reference station within 25 km, or not enough data). The table compares the forecast with the model's own later analysis, so errors can be near zero by construction."));
+  el.append(table(["Lead", "AQI MAE", "AQI RMSE", "PM2.5 MAE", "PM2.5 RMSE", "Pairs"],
+    LEADS.map(([k, l]) => { const a = (acc[k] || {}).us_aqi, p = (acc[k] || {}).pm2_5;
+      return [l, a ? a.mae : "-", a ? a.rmse : "-", p ? p.mae : "-", p ? p.rmse : "-", a ? a.n : 0]; })));
+  draw("accChart", "bar", {labels, datasets: [{label: "AQI MAE (vs model analysis)", data: leads.map(l => ((acc[l] || {}).us_aqi || {}).mae), backgroundColor: "#4aa3ff"}]});
 }
 function renderBanner(cid) {
   const b = $("banner");
@@ -166,7 +184,7 @@ async function loadFooter() {
     ["Cities with data", s.cities_with_data + " / " + s.cities_total],
     ["Newest observation", s.newest_observation ? fmt(s.newest_observation) + " IST" : "-"],
     ["Active alerts", s.active_alerts],
-    ["Forecast pairs scored", s.evaluation && s.evaluation.all && s.evaluation.all.us_aqi ? s.evaluation.all.us_aqi.n : "not yet run"]
+    ["Station-verified forecasts", s.evaluation && s.evaluation.vs_stations ? s.evaluation.vs_stations.stations_used + " stations, " + ((((s.evaluation.vs_stations.leads || {}).all || {}).forecast || {}).n || 0) + " pairs" : "not yet available"]
   ])).catch(() => {});
 }
 async function enableAlerts(scope) {
