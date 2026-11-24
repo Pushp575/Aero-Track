@@ -30,7 +30,7 @@ gcloud functions deploy aerotrack-ingest --gen2 --runtime=python312 \
   --region="$REGION" --source=./functions/ingest --entry-point=ingest \
   --trigger-http --no-allow-unauthenticated \
   --service-account="$INGEST_SA" \
-  --memory=256Mi --timeout=120s --max-instances=1
+  --memory=256Mi --timeout=300s --max-instances=1
 
 # 5. Only scheduler-sa may invoke it
 gcloud run services add-iam-policy-binding aerotrack-ingest --region="$REGION" \
@@ -39,11 +39,12 @@ gcloud run services add-iam-policy-binding aerotrack-ingest --region="$REGION" \
 # 6. Hourly Scheduler job (minute 5, IST) with OIDC auth and retries
 URL=$(gcloud functions describe aerotrack-ingest --gen2 --region="$REGION" \
   --format='value(serviceConfig.uri)')
-gcloud scheduler jobs create http aerotrack-ingest-hourly --location="$REGION" \
-  --schedule="5 * * * *" --time-zone="Asia/Kolkata" \
-  --uri="$URL" --http-method=POST \
-  --oidc-service-account-email="$SCHED_SA" --oidc-token-audience="$URL" \
-  --attempt-deadline=180s --max-retry-attempts=3 --min-backoff=30s
+JOB_ARGS=(--location="$REGION" --schedule="5 * * * *" --time-zone="Asia/Kolkata"
+  --uri="$URL" --http-method=POST
+  --oidc-service-account-email="$SCHED_SA" --oidc-token-audience="$URL"
+  --attempt-deadline=320s --max-retry-attempts=3 --min-backoff=30s)
+gcloud scheduler jobs create http aerotrack-ingest-hourly "${JOB_ARGS[@]}" 2>/dev/null \
+  || gcloud scheduler jobs update http aerotrack-ingest-hourly "${JOB_ARGS[@]}"
 
 # 7. Fire once now
 gcloud scheduler jobs run aerotrack-ingest-hourly --location="$REGION"

@@ -22,6 +22,7 @@ MAX_STATION_KM = float(os.environ.get("MAX_STATION_KM", 10))
 LEADS = (1, 6, 12, 24)
 VARS = ("pm2_5", "us_aqi")
 KEYS = [*map(str, LEADS), "all"]
+SHIFTS = (-3, -2, -1, 0, 1, 2, 3)
 db = firestore.Client()
 
 
@@ -84,10 +85,10 @@ def evaluate_city(cid, base):
                 buckets["all"][v].append((p, a))
                 if lead in buckets:
                     buckets[lead][v].append((p, a))
-    return buckets
+    return buckets, obs
 
 
-def evaluate_station(cid, base):
+def evaluate_station(cid, base, obs):
     gt = {}
     refs = [db.collection("ground_truth").document(f"{cid}_{hk(base - timedelta(hours=k))}")
             for k in range(WINDOW + 1)]
@@ -96,8 +97,20 @@ def evaluate_station(cid, base):
             d = s.to_dict()
             gt[hk(d["ts"])] = d["pm2_5"]
     buckets = new_station_buckets()
+    analysis = {sh: [] for sh in SHIFTS}
     if not gt:
-        return buckets
+        return buckets, analysis
+    # The model's own analysis (observations) against the station, with the station series shifted
+    # by -3..+3 h. Station coverage is sparse, so each shift uses every pair that exists for it
+    # (requiring truth at all shifts at once left only a few dozen pairs).
+    for o in obs.values():
+        a, t = o.get("pm2_5"), o["ts"]
+        if a is None:
+            continue
+        for sh in SHIFTS:
+            x = gt.get(hk(t + timedelta(hours=sh)))
+            if x is not None:
+                analysis[sh].append((a, x))
     for s in db.get_all(forecast_refs(cid, base)):
         if not s.exists:
             continue
@@ -112,7 +125,7 @@ def evaluate_station(cid, base):
                 if key in buckets:
                     buckets[key]["forecast"].append((pred, actual))
                     buckets[key]["persistence"].append((start_val, actual))
-    return buckets
+    return buckets, analysis
 
 
 @functions_framework.http
@@ -122,19 +135,24 @@ def evaluate(request):
     stations = {d.id: d.to_dict() for d in db.collection("stations").stream()
                 if d.id in names and (d.to_dict().get("distance_km") or 0) <= MAX_STATION_KM}
     with ThreadPoolExecutor(8) as pool:
-        results = dict(zip(names, pool.map(lambda c: evaluate_city(c, base), names)))
-        st_results = dict(zip(stations, pool.map(lambda c: evaluate_station(c, base), stations)))
+        raw = dict(zip(names, pool.map(lambda c: evaluate_city(c, base), names)))
+        results = {c: r[0] for c, r in raw.items()}
+        obs_by_city = {c: r[1] for c, r in raw.items()}
+        st_results = dict(zip(stations, pool.map(lambda c: evaluate_station(c, base, obs_by_city[c]), stations)))
 
     total, total_st, st_used, now = new_buckets(), new_station_buckets(), 0, firestore.SERVER_TIMESTAMP
+    total_an = {sh: [] for sh in SHIFTS}
     batch = db.batch()
     for cid, b in results.items():
         for key in total:
             for v in VARS:
                 total[key][v].extend(b[key][v])
         doc = {"city_id": cid, "city": names[cid], "window_hours": WINDOW, "computed_at": now, **summarise(b)}
-        st = st_results.get(cid)
+        st, an = st_results.get(cid, (None, None))
         if st and st["all"]["forecast"]:
             st_used += 1
+            for sh in SHIFTS:
+                total_an[sh].extend(an[sh])
             for key in total_st:
                 for k in ("forecast", "persistence"):
                     total_st[key][k].extend(st[key][k])
@@ -142,11 +160,13 @@ def evaluate(request):
             doc["vs_stations"] = {
                 "station": {"name": meta.get("location_name"), "distance_km": meta.get("distance_km"),
                             "location_id": meta.get("location_id")},
-                "leads": summarise_station(st)}
+                "leads": summarise_station(st),
+                "analysis": {str(sh): stats(an[sh]) for sh in SHIFTS}}
         batch.set(db.collection("evaluations").document(cid), doc)
     summary = {"window_hours": WINDOW, "cities": len(names), "computed_at": now, **summarise(total)}
     if st_used:
-        summary["vs_stations"] = {"stations_used": st_used, "leads": summarise_station(total_st)}
+        summary["vs_stations"] = {"stations_used": st_used, "leads": summarise_station(total_st),
+                                  "analysis": {str(sh): stats(total_an[sh]) for sh in SHIFTS}}
     batch.set(db.collection("evaluations").document("_summary"), summary)
     batch.set(db.collection("evaluations").document(f"_summary_{base:%Y%m%d}"), summary)
     batch.commit()

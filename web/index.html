@@ -138,6 +138,8 @@ function renderAccuracy(acc) {
   const gs = acc.vs_stations, leads = ["1", "6", "12", "24"], labels = leads.map(l => l + " h");
   if (gs && gs.leads) {
     el.append(note("PM2.5 forecast verified against OpenAQ station " + gs.station.name + " (" + gs.station.distance_km + " km away). Persistence assumes PM2.5 stays at its value when the forecast was issued; both are scored on the same pairs."));
+    const a0 = (gs.analysis || {})["0"];
+    if (a0 && a0.n >= 200) el.append(note("For reference, the model's own current analysis differs from this station by an MAE of " + a0.mae + " (" + a0.n + " pairs) at the same hour, with no forecasting involved. That is roughly the floor for any forecast error here."));
     el.append(table(["Lead", "Forecast MAE", "Forecast RMSE", "Bias", "Persistence MAE", "Pairs"],
       LEADS.map(([k, l]) => { const f = (gs.leads[k] || {}).forecast, q = (gs.leads[k] || {}).persistence;
         return [l, f ? f.mae : "-", f ? f.rmse : "-", f ? f.bias : "-", q ? q.mae : "-", f ? f.n : 0]; })));
