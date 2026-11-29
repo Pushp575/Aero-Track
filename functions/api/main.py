@@ -8,6 +8,9 @@ Routes (also reachable as /api/... through Firebase Hosting rewrites):
   /accuracy?city=         forecast-error metrics written by the evaluate function
   /map                    latest AQI for every city (heat-map)
   /alerts                 cities currently in ALERT state
+  /status                 data freshness and the latest forecast-verification summary
+  /admin/datasets, /admin/dataset?file=   CSV archive; require a Firebase sign-in token from an
+                          account listed in ADMIN_EMAILS (never cached, never public)
 Uses direct document gets by deterministic ID, so no composite indexes are needed.
 """
 import json
@@ -42,6 +45,47 @@ def list_datasets():
     out = [{"file": b.name.split("/", 1)[1], "bytes": b.size, "updated": b.updated}
            for b in bucket().client.list_blobs(BUCKET, prefix="daily/") if b.name.endswith(".csv")]
     return sorted(out, key=lambda x: x["file"], reverse=True)
+
+
+ADMIN_EMAILS = {e.strip().lower() for e in os.environ.get("ADMIN_EMAILS", "").split(",") if e.strip()}
+_fb_ready = False
+
+
+def _verify(token):
+    """Verify a Firebase ID token (signature, expiry, audience) with the Firebase Admin SDK."""
+    global _fb_ready
+    import firebase_admin
+    from firebase_admin import auth
+    if not _fb_ready:
+        try:
+            firebase_admin.get_app()
+        except ValueError:
+            import google.auth
+            _, project = google.auth.default()
+            firebase_admin.initialize_app(options={"projectId": os.environ.get("PROJECT_ID") or project})
+        _fb_ready = True
+    return auth.verify_id_token(token)
+
+
+def admin_check(request):
+    """Return (email, 200) for an allow-listed, verified Google account; otherwise (None, 401 or 403)."""
+    header = request.headers.get("Authorization", "")
+    if not header.startswith("Bearer "):
+        return None, 401
+    try:
+        claims = _verify(header[7:])
+    except Exception:
+        return None, 401
+    email = (claims.get("email") or "").lower()
+    if claims.get("email_verified") and email in ADMIN_EMAILS:
+        return email, 200
+    print(json.dumps({"severity": "WARNING", "message": "admin access denied", "email": email}))
+    return None, 403
+
+
+def admin_respond(payload, status=200):
+    return (json.dumps(payload, default=iso), status, {
+        "Content-Type": "application/json", "Cache-Control": "private, no-store", "Vary": "Authorization"})
 
 
 def status():
@@ -136,19 +180,21 @@ def api(request):
 
     if path == "/status":
         return respond(cached("status", 120, status), max_age=120)
-    if path == "/datasets":
-        return respond(cached("datasets", 600, list_datasets), max_age=600)
-    if path == "/dataset":
+    if path in ("/admin/datasets", "/admin/dataset"):
+        who, code = admin_check(request)
+        if not who:
+            return admin_respond({"error": "sign in required" if code == 401 else "this account is not authorised"}, code)
+        if path == "/admin/datasets":
+            return admin_respond(list_datasets())
         name = request.args.get("file", "")
         if not BUCKET or not re.fullmatch(r"observations_\d{8}\.csv", name):
-            return respond({"error": "bad file"}, 400, 0)
+            return admin_respond({"error": "bad file"}, 400)
         blob = bucket().blob(f"daily/{name}")
         if not blob.exists():
-            return respond({"error": "not found"}, 404, 0)
+            return admin_respond({"error": "not found"}, 404)
         return (blob.download_as_text(), 200, {
-            "Content-Type": "text/csv", "Access-Control-Allow-Origin": "*",
-            "Content-Disposition": f'attachment; filename="{name}"',
-            "Cache-Control": "public, max-age=600"})
+            "Content-Type": "text/csv", "Content-Disposition": f'attachment; filename="{name}"',
+            "Cache-Control": "private, no-store", "Vary": "Authorization"})
 
     if cid not in NAMES:
         return respond({"error": "unknown or missing ?city="}, 404, 0)

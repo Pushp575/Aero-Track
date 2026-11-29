@@ -4,12 +4,14 @@
 # Cannot be scripted (do these once, by hand):
 #   - a billing account linked to the project, and a budget alert (Billing > Budgets)
 #   - Firebase added to the project and upgraded to the Blaze plan; `firebase login`
+#   - Firebase Authentication enabled with the Google sign-in provider (Admin panel)
 #   - a Firebase web app registered, and web/firebase-config.js filled in (API key, app ID, VAPID key)
 #   - (optional) a Monitoring uptime check on https://<project>.web.app/api/latest?city=delhi
 #
 # Usage:
 #   PROJECT_ID=aerotrack-515414 ALERT_EMAIL=you@gmail.com OPENAQ_API_KEY=... bash deploy_all.sh
 # Optional variables:
+#   ADMIN_EMAILS   comma-separated Google accounts allowed into the Admin panel (default: ALERT_EMAIL)
 #   SMTP_USER, SMTP_APP_PASSWORD, ALERT_EMAILS   enable e-mail alerts (password goes to Secret Manager)
 #   SKIP_DISCOVERY=1   keep the saved OpenAQ stations   RUN_BACKFILL=1   load 3 days of history
 #   EVAL_HOURS (default 48)   MAX_AGE_H (default 24)
@@ -19,6 +21,7 @@ set -euo pipefail
 REGION=us-central1
 cd "$(dirname "$0")"
 export PROJECT_ID
+export ADMIN_EMAILS="${ADMIN_EMAILS:-$ALERT_EMAIL}"   # accounts allowed into the Admin panel
 
 run_stage() {  # run a stage; retry once because IAM changes can take a minute to propagate
   local name="$1"; shift

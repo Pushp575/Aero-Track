@@ -1,193 +1,779 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>AeroTrack - India Air Quality</title>
+<title>AeroTrack | India air quality</title>
+<meta name="description" content="Live air quality for 117 Indian cities, 72-hour history, 24-hour forecast, push alerts, and forecast accuracy checked against ground stations.">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css">
 <style>
-:root{--bg:#0f1720;--card:#18222e;--text:#e8eef4;--muted:#8fa3b5;--line:#2a3948;--accent:#4aa3ff}
+:root{
+  --bg:#0a111f; --surface:#111b2e; --surface2:#17243d; --border:#22314f; --text:#e9effc; --muted:#98a9c7;
+  --accent:#5aa9ff; --accent2:#35c9a0; --warn:#f0a030; --grid:rgba(152,169,199,.14); --side:#0d1626;
+  --shadow:0 1px 0 rgba(255,255,255,.04) inset, 0 10px 28px rgba(0,0,0,.30);
+  --glow:radial-gradient(1100px 480px at 72% -12%, rgba(90,169,255,.16), transparent 62%);
+}
+[data-theme="light"]{
+  --bg:#f2f5fb; --surface:#ffffff; --surface2:#eef2fa; --border:#dae2f0; --text:#0d1a33; --muted:#586987;
+  --accent:#1a6fe0; --accent2:#0f8f75; --warn:#c77a0a; --grid:rgba(13,26,51,.09); --side:#fbfcff;
+  --shadow:0 1px 2px rgba(13,26,51,.06), 0 10px 28px rgba(13,26,51,.07);
+  --glow:radial-gradient(1100px 480px at 72% -12%, rgba(26,111,224,.10), transparent 62%);
+}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 system-ui,Segoe UI,Roboto,sans-serif}
-header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;padding:14px 20px;border-bottom:1px solid var(--line)}
-header h1{margin:0;font-size:20px;flex:1}
-select,button{background:var(--card);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:8px 12px;font:inherit}
-button{cursor:pointer}button:hover{border-color:var(--accent)}
-main{max-width:1200px;margin:0 auto;padding:16px;display:grid;gap:16px;grid-template-columns:repeat(12,1fr)}
-.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;min-width:0}
-.c4{grid-column:span 4}.c6{grid-column:span 6}.c8{grid-column:span 8}.c12{grid-column:span 12}
-@media(max-width:850px){.c4,.c6,.c8{grid-column:span 12}}
-h2{margin:0 0 10px;font-size:14px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
-.big{font-size:64px;font-weight:700;line-height:1}
-.pill{display:inline-block;padding:3px 10px;border-radius:99px;color:#000;font-weight:600;margin-top:8px}
-.kv{display:grid;grid-template-columns:1fr 1fr;gap:6px 16px}.kv span:nth-child(odd){color:var(--muted)}
-.chart{height:260px}#map{height:420px;border-radius:8px}
-#banner{display:none;margin:16px auto 0;max-width:1168px;padding:12px 16px;border-radius:10px;background:#5b1d1d;border:1px solid #e74c3c}
-table{width:100%;border-collapse:collapse}th,td{text-align:right;padding:6px 8px;border-bottom:1px solid var(--line)}th:first-child,td:first-child{text-align:left}
-th{color:var(--muted);font-weight:500}.muted{color:var(--muted)}a{color:var(--accent)}
-#toast{position:fixed;bottom:16px;right:16px;background:var(--card);border:1px solid var(--accent);padding:10px 14px;border-radius:8px;display:none}
+[hidden]{display:none!important}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--glow),var(--bg);color:var(--text);
+  font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;-webkit-font-smoothing:antialiased}
+a{color:var(--accent)}
+button,input,summary{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:8px}
+
+/* ---------- shell: top bar + sidebar + content ---------- */
+.shell{display:grid;grid-template-columns:var(--sbw) minmax(0,1fr);grid-template-rows:var(--tb) 1fr;min-height:100vh;
+  --sbw:252px;--tb:64px;transition:grid-template-columns .25s ease}
+.shell.collapsed{--sbw:74px}
+.topbar{grid-column:1/-1;grid-row:1;position:sticky;top:0;z-index:60;display:flex;align-items:center;gap:14px;padding:0 20px;
+  background:color-mix(in srgb,var(--bg) 84%,transparent);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-bottom:1px solid var(--border)}
+.logo{border:0;background:none;padding:0;cursor:pointer;border-radius:11px;display:inline-flex;flex:none;transition:transform .1s}
+.logo:active{transform:scale(.93)}
+.logo svg{display:block}
+.logo:hover .w1{animation:wv 1s ease-in-out infinite}
+.logo:hover .w2{animation:wv 1s ease-in-out .15s infinite}
+.logo:hover .w3{animation:wv 1s ease-in-out .3s infinite}
+@keyframes wv{0%,100%{transform:translateX(-1.6px)}50%{transform:translateX(1.6px)}}
+.brandtxt b{display:block;font-size:18px;letter-spacing:-.01em;line-height:1.1}
+.brandtxt small{color:var(--muted);font-size:12px}
+.spacer{flex:1}
+.search{position:relative;flex:0 1 360px;min-width:180px}
+.search svg{position:absolute;left:12px;top:50%;transform:translateY(-50%);color:var(--muted);pointer-events:none}
+.search input{width:100%;padding:10px 14px 10px 38px;border-radius:12px;border:1px solid var(--border);background:var(--surface);outline:none}
+.search input:focus{border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 22%,transparent)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:9px 14px;border-radius:12px;border:1px solid var(--border);background:var(--surface);cursor:pointer;transition:border-color .15s,background .15s}
+.btn:hover{border-color:var(--accent)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+.btn.icon{padding:9px 10px}
+.btn[disabled]{opacity:.55;cursor:default}
+
+.sidebar{grid-row:2;grid-column:1;position:sticky;top:var(--tb);height:calc(100vh - var(--tb));overflow:hidden auto;
+  background:var(--side);border-right:1px solid var(--border);padding:14px 12px;display:flex;flex-direction:column;gap:6px}
+.nav{display:flex;flex-direction:column;gap:4px}
+.nav a{display:flex;align-items:center;gap:14px;padding:11px 13px;border-radius:12px;color:var(--muted);text-decoration:none;white-space:nowrap;transition:background .15s,color .15s}
+.nav a svg{flex:none}
+.nav a:hover{background:var(--surface2);color:var(--text)}
+.nav a.on{background:color-mix(in srgb,var(--accent) 16%,transparent);color:var(--text);font-weight:600;box-shadow:inset 3px 0 0 var(--accent)}
+.nav hr{border:0;border-top:1px solid var(--border);margin:8px 6px;width:calc(100% - 12px)}
+.nav .sec{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);padding:8px 13px 2px;opacity:.8}
+.side-foot{margin-top:auto;padding:12px 13px;border-top:1px solid var(--border);font-size:12.5px;color:var(--muted);display:flex;align-items:center;gap:10px}
+.side-foot i{width:9px;height:9px;border-radius:50%;background:var(--accent2);flex:none}
+.side-foot.warn i{background:var(--warn)}.side-foot.bad i{background:#e5484d}
+.shell.collapsed .nav a .lbl,.shell.collapsed .nav .sec,.shell.collapsed .side-foot .txt{display:none}
+.shell.collapsed .nav a{justify-content:center;padding:12px}
+.shell.collapsed .side-foot{justify-content:center}
+.scrim{display:none}
+
+.content{grid-row:2;grid-column:2;padding:26px 30px 48px;min-width:0;max-width:1320px;width:100%;margin:0 auto}
+.page-h{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+h1{margin:0;font-size:28px;letter-spacing:-.02em;line-height:1.15}
+.citytag{padding:4px 12px;border-radius:999px;background:color-mix(in srgb,var(--accent) 16%,transparent);border:1px solid color-mix(in srgb,var(--accent) 45%,var(--border));font-size:13px;font-weight:600}
+.page-sub{color:var(--muted);margin:6px 0 0;font-size:14.5px}
+.chips{display:flex;gap:8px;overflow-x:auto;margin:16px 0 4px;padding-bottom:4px;scrollbar-width:none}
+.chips::-webkit-scrollbar{display:none}
+.chip{flex:none;padding:6px 12px;border-radius:999px;border:1px solid var(--border);background:transparent;cursor:pointer;color:var(--muted);font-size:13px;transition:all .15s}
+.chip:hover{color:var(--text);border-color:var(--accent)}
+.chip.on{background:color-mix(in srgb,var(--accent) 18%,transparent);border-color:var(--accent);color:var(--text);font-weight:600}
+
+@media(max-width:900px){
+  .shell{grid-template-columns:minmax(0,1fr)}
+  .content{grid-column:1;padding:18px 16px 40px}
+  .topbar{padding:0 14px;gap:10px}
+  .brandtxt small{display:none}
+  .search{flex:1 1 auto;min-width:0}
+}
+@media(max-width:560px){
+  .brandtxt{display:none}
+  .sidebar{position:fixed;left:0;top:var(--tb);bottom:0;height:auto;width:276px;transform:translateX(-104%);transition:transform .25s ease;z-index:70;box-shadow:var(--shadow)}
+  .nav-open .sidebar{transform:none}
+  .nav-open .scrim{display:block;position:fixed;inset:var(--tb) 0 0 0;background:rgba(0,0,0,.55);z-index:65}
+  .shell.collapsed .nav a .lbl,.shell.collapsed .nav .sec,.shell.collapsed .side-foot .txt{display:revert}
+  .shell.collapsed .nav a{justify-content:flex-start;padding:11px 13px}
+  h1{font-size:24px}
+}
+
+/* alert banner */
+.banner{margin:14px 0 0;padding:12px 16px;border-radius:14px;display:flex;align-items:center;gap:12px;flex-wrap:wrap;
+  background:color-mix(in srgb,#e5484d 14%,var(--surface));border:1px solid color-mix(in srgb,#e5484d 55%,var(--border))}
+.banner .dot{width:10px;height:10px;border-radius:50%;background:#e5484d;box-shadow:0 0 0 0 rgba(229,72,77,.6);animation:pulse 1.8s infinite;flex:none}
+.banner strong{font-size:14px}
+.banner .list{display:flex;gap:6px;flex-wrap:wrap}
+.banner button{border:1px solid color-mix(in srgb,#e5484d 50%,var(--border));background:var(--surface);border-radius:999px;padding:3px 10px;cursor:pointer;font-size:13px}
+.banner button:hover{border-color:#e5484d}
+@keyframes pulse{70%{box-shadow:0 0 0 9px rgba(229,72,77,0)}100%{box-shadow:0 0 0 0 rgba(229,72,77,0)}}
+
+/* cards and grid */
+.view{margin-top:16px}
+.grid{display:grid;grid-template-columns:repeat(12,1fr);gap:16px}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:18px;padding:20px;box-shadow:var(--shadow);min-width:0}
+.c4{grid-column:span 4}.c5{grid-column:span 5}.c6{grid-column:span 6}.c7{grid-column:span 7}.c8{grid-column:span 8}.c12{grid-column:span 12}
+@media(max-width:1100px){.c4,.c5,.c6,.c7,.c8{grid-column:span 12}}
+h2{margin:0;font-size:13px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.07em}
+.card-h{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+.muted{color:var(--muted)}
+.mt{margin-top:22px}
+
+/* hero */
+.hero-top{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.city{margin:0;font-size:30px;font-weight:700;letter-spacing:-.02em;line-height:1.1}
+.sub{color:var(--muted);font-size:13px;margin-top:6px}
+.fresh{display:inline-flex;align-items:center;gap:6px;font-size:12px;padding:4px 10px;border-radius:999px;border:1px solid var(--border);color:var(--muted);white-space:nowrap}
+.fresh i{width:7px;height:7px;border-radius:50%;background:var(--accent2)}
+.fresh.warn i{background:var(--warn)}.fresh.bad i{background:#e5484d}
+.gauge-row{display:flex;align-items:center;gap:22px;margin-top:20px;flex-wrap:wrap}
+.gauge{position:relative;width:176px;height:176px;flex:none}
+.gauge svg{width:100%;height:100%}
+.gauge .track{fill:none;stroke:var(--surface2);stroke-width:11}
+.gauge .arc{fill:none;stroke-width:11;stroke-linecap:round;transition:stroke-dashoffset .8s cubic-bezier(.2,.8,.2,1),stroke .4s}
+.gauge-c{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.num{font-size:54px;font-weight:700;letter-spacing:-.03em;line-height:1;font-variant-numeric:tabular-nums}
+.unit{font-size:12px;color:var(--muted);letter-spacing:.08em;margin-top:4px}
+.gauge-text{flex:1 1 180px;min-width:180px}
+.pill{display:inline-block;padding:5px 12px;border-radius:999px;font-weight:700;font-size:13px}
+.gauge-text p{margin:12px 0 0;color:var(--muted);font-size:14px}
+.gauge-text small{display:block;margin-top:8px;color:var(--muted);opacity:.8;font-size:12px}
+.loading .num,.loading .tile .v{opacity:.35}
+.range{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:22px}
+.range div{background:var(--surface2);border:1px solid var(--border);border-radius:14px;padding:10px 12px}
+.range span{display:block;font-size:11.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
+.range b{font-size:20px;font-variant-numeric:tabular-nums}
+
+/* tiles */
+.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:14px}
+@media(max-width:560px){.tiles{grid-template-columns:repeat(2,1fr)}}
+.tile{background:var(--surface2);border:1px solid var(--border);border-radius:14px;padding:12px 14px}
+.tile .k{font-weight:700;font-size:13px}
+.tile .d{font-size:11.5px;color:var(--muted)}
+.tile .v{font-size:25px;font-weight:700;letter-spacing:-.02em;margin-top:6px;font-variant-numeric:tabular-nums}
+.tile .v small{font-size:11px;color:var(--muted);font-weight:500;margin-left:3px}
+.tile .x{display:inline-block;margin-top:6px;font-size:11.5px;padding:2px 8px;border-radius:999px;background:color-mix(in srgb,var(--warn) 18%,transparent);color:var(--text)}
+.wx{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin-top:14px}
+@media(max-width:720px){.wx{grid-template-columns:repeat(2,1fr)}.wx div:last-child:nth-child(odd){grid-column:span 2}}
+.wx div{background:var(--surface2);border:1px solid var(--border);border-radius:14px;padding:10px 12px}
+.wx b{display:block;font-size:18px;font-variant-numeric:tabular-nums}
+.wx span{font-size:11.5px;color:var(--muted)}
+
+/* charts */
+.chart{position:relative;height:320px}
+.chart.short{height:240px}
+.empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--muted);text-align:center;padding:20px}
+.seg{display:inline-flex;background:var(--surface2);border:1px solid var(--border);border-radius:12px;padding:3px}
+.seg button{border:0;background:none;padding:6px 12px;border-radius:9px;cursor:pointer;color:var(--muted);font-size:13px}
+.seg button.on{background:var(--surface);color:var(--text);font-weight:600;box-shadow:0 1px 3px rgba(0,0,0,.18)}
+.insights{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:14px}
+.insight{background:var(--surface2);border:1px solid var(--border);border-radius:14px;padding:10px 14px}
+.insight span{display:block;font-size:11.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
+.insight b{font-size:20px;font-variant-numeric:tabular-nums}
+.insight small{color:var(--muted);margin-left:6px}
+@media(max-width:700px){.insights{gap:8px}.insight{padding:8px 10px}.insight b{font-size:17px}.insight small{display:block;margin:0}}
+.caption{font-size:12.5px;color:var(--muted);margin:10px 0 0}
+
+/* accuracy */
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:12px}
+@media(max-width:700px){.stats{grid-template-columns:1fr}}
+.stat{background:var(--surface2);border:1px solid var(--border);border-radius:14px;padding:12px 14px}
+.stat span{display:block;font-size:11.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
+.stat b{font-size:26px;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.stat small{display:block;color:var(--muted);font-size:12px}
+.verdict{margin:0 0 16px;padding:12px 14px;border-radius:12px;border:1px solid var(--border);background:color-mix(in srgb,var(--accent) 9%,var(--surface2));font-size:14px}
+.split{display:grid;grid-template-columns:1.25fr 1fr;gap:20px;align-items:start}
+.split.single{grid-template-columns:1fr}
+@media(max-width:1100px){.split{grid-template-columns:1fr}}
+.notice{margin:0;padding:14px 16px;border-radius:12px;border:1px dashed var(--border);color:var(--muted);font-size:14px}
+table{width:100%;border-collapse:collapse;font-size:13.5px;font-variant-numeric:tabular-nums}
+th,td{text-align:right;padding:8px 10px;border-bottom:1px solid var(--border)}
+th:first-child,td:first-child{text-align:left}
+th{color:var(--muted);font-weight:500;font-size:12px}
+tr:last-child td{border-bottom:0}
+tbody tr.click{cursor:pointer}tbody tr.click:hover td{background:var(--surface2)}
+.table-wrap{overflow-x:auto}
+details.how{margin-top:16px;border-top:1px solid var(--border);padding-top:12px}
+details.how summary{cursor:pointer;color:var(--accent);font-size:14px}
+details.how p{color:var(--muted);font-size:13.5px;margin:10px 0 0}
+
+/* map + ranking */
+#map{height:560px;border-radius:14px;border:1px solid var(--border);background:var(--surface2)}
+@media(max-width:700px){#map{height:420px}}
+[data-theme="dark"] .leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.93) contrast(.88) saturate(.7)}
+.legend{background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:10px;padding:8px 10px;font-size:11.5px;line-height:1.7;box-shadow:var(--shadow)}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;vertical-align:-1px}
+.leaflet-container{font:inherit}
+.rank h3{margin:0 0 8px;font-size:13px;color:var(--muted);font-weight:600}
+.rank button{display:flex;align-items:center;gap:10px;width:100%;padding:8px 10px;border:0;background:none;border-radius:10px;cursor:pointer;text-align:left}
+.rank button:hover{background:var(--surface2)}
+.rank .dot{width:10px;height:10px;border-radius:50%;flex:none}
+.rank .nm{flex:1}
+.rank .val{font-weight:700;font-variant-numeric:tabular-nums}
+.rank .gap{height:14px}
+
+/* alerts / about / admin */
+.stack{display:flex;flex-direction:column;gap:12px}
+.lead{margin:0;color:var(--muted)}
+.steps{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:10px;color:var(--muted)}
+.steps b{color:var(--text)}
+.plain{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px;color:var(--muted)}
+.plain b{color:var(--text)}
+.lock{display:flex;flex-direction:column;align-items:flex-start;gap:12px;max-width:560px}
+.lock svg{color:var(--accent)}
+.files .row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 10px;border-radius:10px;border:1px solid transparent}
+.files .row:hover{background:var(--surface2);border-color:var(--border)}
+.files small{color:var(--muted)}
+.sgrid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
+.links{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px}
+.links a{display:block;padding:12px 14px;border-radius:12px;border:1px solid var(--border);background:var(--surface2);text-decoration:none;color:var(--text)}
+.links a:hover{border-color:var(--accent)}
+.links small{display:block;color:var(--muted)}
+.foot{margin-top:30px;color:var(--muted);font-size:12.5px;text-align:center}
+#toast{position:fixed;bottom:18px;right:18px;max-width:340px;background:var(--surface);border:1px solid var(--accent);padding:12px 16px;border-radius:14px;box-shadow:var(--shadow);z-index:100;display:none}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}html{scroll-behavior:auto}}
 </style>
 </head>
 <body>
-<header>
-  <h1>AeroTrack <span class="muted" style="font-weight:400">- India air quality, history and forecast accuracy</span></h1>
-  <select id="city" aria-label="City"></select>
-  <button id="alertCity">Alert me: this city</button>
-  <button id="alertAll">Alert me: all cities</button>
-</header>
-<div id="banner"></div>
-<main>
-  <section class="card c4"><h2>Live US AQI</h2><div class="big" id="aqi">-</div><div class="pill" id="cat">-</div><div class="muted" id="when" style="margin-top:8px"></div></section>
-  <section class="card c4"><h2>Pollutants (ug/m3)</h2><div class="kv" id="poll"></div></section>
-  <section class="card c4"><h2>Weather</h2><div class="kv" id="wx"></div></section>
-  <section class="card c6"><h2>AQI trend - last 72 h</h2><div class="chart"><canvas id="trend"></canvas></div></section>
-  <section class="card c6"><h2>PM2.5 trend - last 72 h</h2><div class="chart"><canvas id="pm"></canvas></div></section>
-  <section class="card c12"><h2>Actual (last 24 h) and forecast (next 24 h) - US AQI</h2><div class="chart"><canvas id="fc"></canvas></div></section>
-  <section class="card c8"><h2>Forecast accuracy (forecast vs what was later measured)</h2><div id="acc" class="muted">Loading...</div></section>
-  <section class="card c4"><h2>Error by lead time (MAE)</h2><div class="chart" style="height:200px"><canvas id="accChart"></canvas></div></section>
-  <section class="card c12"><h2>AQI map - latest reading, all cities (click a dot)</h2><div id="map"></div></section>
-  <section class="card c6"><h2>Download dataset (Cloud Storage)</h2><div id="datasets" class="muted">Loading...</div></section>
-  <section class="card c6"><h2>System status</h2><div class="kv" id="status"></div></section>
-</main>
-<p class="muted" style="text-align:center;padding:0 16px 24px">Air-quality model data: Open-Meteo (CAMS). Ground-station data: OpenAQ and its data providers.</p>
-<div id="toast"></div>
+<div class="shell" id="shell">
+  <header class="topbar">
+    <button class="logo" id="logoBtn" aria-label="Open or close the menu" aria-expanded="true" aria-controls="sidebar" title="Menu">
+      <svg width="38" height="38" viewBox="0 0 34 34" aria-hidden="true"><rect width="34" height="34" rx="10" fill="#1a6fe0"/>
+        <g fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round">
+          <path class="w w3" d="M12 9.5c1.7-.5 3.3-.5 5 0s3.3.5 5 0"/><path class="w w2" d="M9 15c2.5-.8 4.6-.8 7 0s4.5.8 7 0"/><path class="w w1" d="M7 21c3-1 5-1 8 0s5 1 8 0"/>
+        </g></svg>
+    </button>
+    <div class="brandtxt"><b>AeroTrack</b><small>India air quality</small></div>
+    <div class="spacer"></div>
+    <div class="search">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+      <input id="citySearch" list="cityList" placeholder="Search 117 cities" autocomplete="off" aria-label="Search for a city">
+      <datalist id="cityList"></datalist>
+    </div>
+    <button class="btn icon" id="themeBtn" aria-label="Switch between dark and light theme" title="Switch theme"></button>
+  </header>
+  <div class="scrim" id="scrim"></div>
+  <nav class="sidebar" id="sidebar" aria-label="Sections">
+    <div class="nav" id="nav"></div>
+    <div class="side-foot" id="sideFoot"><i></i><span class="txt" id="sideTxt">Checking data</span></div>
+  </nav>
+
+  <main class="content" id="content">
+    <div class="page-h"><h1 id="pageTitle">Overview</h1><span class="citytag" id="cityTag" hidden></span></div>
+    <p class="page-sub" id="pageSub"></p>
+    <div class="chips" id="chips" aria-label="Popular cities"></div>
+    <div id="banner" class="banner" hidden></div>
+
+    <!-- OVERVIEW -->
+    <section class="view grid" data-view="overview" hidden>
+      <div class="card c5" aria-live="polite">
+        <div class="hero-top">
+          <div><p class="city" id="cityName">Delhi</p><div class="sub" id="when">Loading latest reading</div></div>
+          <span class="fresh" id="fresh" hidden><i></i><span id="freshText"></span></span>
+        </div>
+        <div class="gauge-row">
+          <div class="gauge">
+            <svg viewBox="0 0 120 120" role="img" aria-label="US AQI gauge"><circle class="track" cx="60" cy="60" r="52"/><circle class="arc" id="arc" cx="60" cy="60" r="52" transform="rotate(-90 60 60)"/></svg>
+            <div class="gauge-c"><div class="num" id="aqi">-</div><div class="unit">US AQI</div></div>
+          </div>
+          <div class="gauge-text">
+            <span class="pill" id="cat">-</span>
+            <p id="advice"></p>
+            <small>General guidance, not medical advice.</small>
+          </div>
+        </div>
+        <div class="range" id="range" hidden></div>
+      </div>
+      <div class="card c7">
+        <h2>Pollutants</h2>
+        <div class="tiles" id="tiles"></div>
+        <h2 class="mt">Weather</h2>
+        <div class="wx" id="wx"></div>
+      </div>
+    </section>
+
+    <!-- TRENDS -->
+    <section class="view grid" data-view="trends" hidden>
+      <div class="card c12">
+        <div class="card-h">
+          <h2>Last 72 hours</h2>
+          <div class="seg" id="seg" role="tablist" aria-label="Metric">
+            <button data-m="us_aqi" class="on" role="tab">US AQI</button>
+            <button data-m="pm2_5" role="tab">PM2.5</button>
+            <button data-m="pm10" role="tab">PM10</button>
+          </div>
+        </div>
+        <div class="chart"><canvas id="trend" role="img" aria-label="Line chart of the last 72 hours"></canvas><div class="empty" id="trendEmpty" hidden>No history yet for this city.</div></div>
+      </div>
+      <div class="card c12">
+        <div class="card-h"><h2>Next 24 hours</h2></div>
+        <div class="insights" id="insights" hidden></div>
+        <div class="chart"><canvas id="fc" role="img" aria-label="Chart of the last 24 hours and the next 24 hours forecast"></canvas><div class="empty" id="fcEmpty" hidden>No forecast stored yet.</div></div>
+        <p class="caption">Forecast values come from the Open-Meteo / CAMS atmospheric model. See Accuracy for how forecasts compared with real station measurements.</p>
+      </div>
+    </section>
+
+    <!-- ACCURACY -->
+    <section class="view grid" data-view="accuracy" hidden>
+      <div class="card c12">
+        <div class="card-h"><h2>Forecast vs what stations later measured</h2></div>
+        <div id="accSummary" hidden></div>
+        <div class="split" id="split">
+          <div id="acc" class="table-wrap"><p class="muted">Loading...</p></div>
+          <div id="accCol"><div class="chart short"><canvas id="accChart" role="img" aria-label="Bar chart of forecast error by lead time"></canvas><div class="empty" id="accEmpty" hidden></div></div></div>
+        </div>
+        <details class="how">
+          <summary>How this is measured</summary>
+          <p>Every hour the service stores the 24-hour forecast it received. A daily job matches each predicted hour with the PM2.5 reading that an OpenAQ reference station later reported for the same hour. MAE is the average size of the error, RMSE penalises large misses, and bias is the average signed error (negative means the forecast was lower than the station). Persistence is a baseline that assumes PM2.5 stays at the value it had when the forecast was issued; at the 24 h lead it equals the same hour on the previous day. Both are scored on identical pairs. Only cities with a reference station within 10 km can be verified, and results come from a short evaluation window, so read them together with the number of pairs.</p>
+        </details>
+      </div>
+    </section>
+
+    <!-- MAP -->
+    <section class="view grid" data-view="map" hidden>
+      <div class="card c8">
+        <div class="card-h"><h2>Latest reading, all cities (click a dot)</h2></div>
+        <div id="map" role="region" aria-label="Map of latest AQI in all cities"></div>
+      </div>
+      <div class="card c4 rank">
+        <div class="card-h"><h2>Right now</h2></div>
+        <h3>Most polluted</h3><div id="worst"></div>
+        <div class="gap"></div>
+        <h3>Cleanest air</h3><div id="best"></div>
+      </div>
+    </section>
+
+    <!-- ALERTS -->
+    <section class="view grid" data-view="alerts" hidden>
+      <div class="card c5">
+        <div class="card-h"><h2>Push notifications</h2></div>
+        <div class="stack">
+          <p class="lead">Get a browser notification when a city's US AQI rises above <b>200</b>. It clears only after the AQI falls below <b>180</b>, so you are not buzzed repeatedly when a reading hovers near the line.</p>
+          <button class="btn primary" id="alertCity">Notify me about this city</button>
+          <button class="btn" id="alertAll">Notify me about all cities</button>
+          <p class="caption" id="perm"></p>
+        </div>
+      </div>
+      <div class="card c7">
+        <div class="card-h"><h2>Above the alert level right now</h2></div>
+        <div id="alertList" class="table-wrap"></div>
+      </div>
+    </section>
+
+    <!-- ABOUT -->
+    <section class="view grid" data-view="about" hidden>
+      <div class="card c12">
+        <div class="card-h"><h2>How it works</h2></div>
+        <ol class="steps">
+          <li><b>Every hour</b>, Cloud Scheduler starts the ingest function.</li>
+          <li><b>Ingest</b> fetches current air quality, a 24-hour forecast and weather for 117 cities from Open-Meteo and stores them in Firestore.</li>
+          <li><b>The alert function</b> checks each city against the thresholds and sends push notifications when a city crosses into or out of alert.</li>
+          <li><b>The ground-truth function</b> reads PM2.5 from nearby OpenAQ reference stations.</li>
+          <li><b>Every day</b>, one job compares stored forecasts with what stations measured, and another archives the data as CSV in Cloud Storage.</li>
+          <li><b>This site</b> is served by Firebase Hosting; its data comes from a read-only Cloud Run function.</li>
+        </ol>
+      </div>
+      <div class="card c6">
+        <div class="card-h"><h2>Cloud services</h2></div>
+        <ul class="plain">
+          <li><b>Cloud Scheduler</b>: hourly and daily jobs</li>
+          <li><b>Cloud Run functions</b>: all back-end logic, scaling to zero between runs</li>
+          <li><b>Firestore</b>: observations, forecasts, station readings, alert state</li>
+          <li><b>Firebase Hosting</b>: this site, behind a global CDN</li>
+          <li><b>Firebase Cloud Messaging</b>: push alerts</li>
+          <li><b>Firebase Authentication</b>: Google sign-in for the Admin panel</li>
+          <li><b>Cloud Storage</b>: nightly CSV archive with a lifecycle rule</li>
+          <li><b>Cloud IAM and Secret Manager</b>: least-privilege service accounts, protected keys</li>
+          <li><b>Cloud Logging and Monitoring</b>: logs, error alerts, dashboards</li>
+        </ul>
+      </div>
+      <div class="card c6">
+        <div class="card-h"><h2>Data and caveats</h2></div>
+        <ul class="plain">
+          <li><b>Model data:</b> Open-Meteo, using the CAMS atmospheric model. Values are model estimates for a grid cell, not a sensor at your location.</li>
+          <li><b>Ground truth:</b> OpenAQ and its data providers, mostly national and state pollution control boards.</li>
+          <li><b>AQI scale:</b> US AQI, not India's NAQI.</li>
+          <li><b>Map:</b> &copy; OpenStreetMap contributors.</li>
+          <li><b>Accuracy results</b> are preliminary: they cover a short window and only cities with a nearby station.</li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- ADMIN -->
+    <section class="view" data-view="admin" hidden>
+      <div class="card" id="adminLocked">
+        <div class="lock">
+          <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
+          <h2>Administrators only</h2>
+          <p class="lead" id="adminMsg">Dataset downloads and system tools are restricted to project administrators.</p>
+          <button class="btn primary" id="signIn">Sign in with Google</button>
+          <button class="btn" id="signOutLocked" hidden>Sign out</button>
+        </div>
+      </div>
+      <div class="grid" id="adminBody" hidden>
+        <div class="card c12">
+          <div class="card-h"><h2>Signed in</h2><button class="btn" id="signOut">Sign out</button></div>
+          <p class="lead" id="adminWho"></p>
+        </div>
+        <div class="card c6">
+          <div class="card-h"><h2>Dataset (Cloud Storage)</h2></div>
+          <div class="files" id="datasets"><span class="muted">Loading...</span></div>
+        </div>
+        <div class="card c6">
+          <div class="card-h"><h2>System status</h2></div>
+          <div class="sgrid" id="status"></div>
+        </div>
+        <div class="card c12">
+          <div class="card-h"><h2>Operations consoles</h2></div>
+          <div class="links" id="links"></div>
+        </div>
+      </div>
+    </section>
+
+    <p class="foot">Air-quality model data: Open-Meteo (CAMS). Ground-station data: OpenAQ and its data providers. Map data &copy; OpenStreetMap contributors.</p>
+  </main>
+</div>
+<div id="toast" role="status"></div>
 
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="/firebase-config.js"></script>
 <script>
 const API = "/api";
 const $ = id => document.getElementById(id);
-const fmt = ts => new Date(ts).toLocaleString("en-IN", {timeZone: "Asia/Kolkata", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", hour12: false});
+const IST = "Asia/Kolkata";
+const WHO_PM25 = 15; // WHO 2021 24-hour guideline, ug/m3
+const fmtFull = ts => new Date(ts).toLocaleString("en-IN", {timeZone: IST, day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", hour12: false});
+const fmtAxis = ts => new Date(ts).toLocaleString("en-GB", {timeZone: IST, weekday: "short", hour: "2-digit", minute: "2-digit", hour12: false}).replace(",", "");
 const num = (v, d = 1) => v == null ? "-" : Number(v).toFixed(d);
-let activeAlerts = [], map, charts = {};
+const ago = ts => {
+  const m = Math.round((Date.now() - new Date(ts)) / 60000);
+  if (m < 1) return "just now";
+  if (m < 90) return m + " min ago";
+  const h = Math.round(m / 60);
+  return h < 48 ? h + " h ago" : Math.round(h / 24) + " d ago";
+};
+
+const CATS = [
+  {max: 50, l: "Good", c: "#2fbf71", t: "#052e16", adv: "Air quality is satisfactory. Enjoy time outdoors."},
+  {max: 100, l: "Moderate", c: "#f2c230", t: "#3b2f00", adv: "Acceptable for most people. Unusually sensitive people may want to take it easy on long outdoor exertion."},
+  {max: 150, l: "Unhealthy for sensitive groups", c: "#f08c2e", t: "#2f1500", adv: "Children, older adults and people with heart or lung conditions should reduce prolonged outdoor exertion."},
+  {max: 200, l: "Unhealthy", c: "#e5484d", t: "#ffffff", adv: "Everyone may begin to feel effects. Sensitive groups should avoid outdoor exertion; everyone else should limit it."},
+  {max: 300, l: "Very unhealthy", c: "#a35bd8", t: "#ffffff", adv: "Health alert: effects are more serious for everyone. Avoid outdoor exertion; sensitive groups should stay indoors."},
+  {max: Infinity, l: "Hazardous", c: "#b0232f", t: "#ffffff", adv: "Emergency conditions. Everyone should avoid all outdoor exertion."}
+];
+const BANDS = [0, 50, 100, 150, 200, 300, 500];
+const cat = a => a == null ? {l: "No data", c: "#6b7a99", t: "#ffffff", adv: "No reading is available for this hour yet."} : CATS.find(x => a <= x.max);
+const POLL = [["pm2_5", "PM2.5", "fine particles", 1], ["pm10", "PM10", "coarse particles", 1], ["no2", "NO\u2082", "nitrogen dioxide", 1],
+              ["so2", "SO\u2082", "sulphur dioxide", 1], ["o3", "O\u2083", "ozone", 1], ["co", "CO", "carbon monoxide", 0]];
+const MLABEL = {us_aqi: "US AQI", pm2_5: "PM2.5 (\u00b5g/m\u00b3)", pm10: "PM10 (\u00b5g/m\u00b3)"};
+const QUICK = ["delhi", "mumbai", "kolkata", "chennai", "bengaluru", "hyderabad", "chandigarh", "ahmedabad", "pune", "lucknow"];
+
+const IC = (p) => `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
+const VIEWS = [
+  {id: "overview", label: "Overview", city: true, sub: "Live reading, pollutants and weather.",
+   icon: IC('<rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/>')},
+  {id: "trends", label: "Trends & forecast", title: "Trends and forecast", city: true, sub: "The last 72 hours and the next 24 hours.",
+   icon: IC('<path d="M3 17l5-6 4 4 8-10"/><path d="M3 21h18"/>')},
+  {id: "accuracy", label: "Accuracy", title: "Forecast accuracy", city: true, sub: "How forecasts compared with what ground stations measured.",
+   icon: IC('<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.2"/>')},
+  {id: "map", label: "Map & rankings", title: "Map and rankings", city: false, sub: "The latest reading across all 117 cities.",
+   icon: IC('<path d="M9 4L3 6v14l6-2 6 2 6-2V4l-6 2-6-2z"/><path d="M9 4v14M15 6v14"/>')},
+  {id: "alerts", label: "Alerts", city: true, sub: "Notifications when a city's air quality crosses a harmful level.",
+   icon: IC('<path d="M6 9a6 6 0 1 1 12 0c0 6 2.5 7.5 2.5 7.5h-17S6 15 6 9z"/><path d="M10 20a2 2 0 0 0 4 0"/>')},
+  {id: "about", label: "About", title: "About AeroTrack", city: false, sub: "How it works, the cloud services behind it, and the data sources.", sep: true,
+   icon: IC('<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>')},
+  {id: "admin", label: "Admin", city: false, sub: "Dataset downloads and system status. Sign-in required.",
+   icon: IC('<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>')}
+];
+const VBY = Object.fromEntries(VIEWS.map(v => [v.id, v]));
+
+const state = {cid: null, view: "overview", cities: [], byId: {}, byName: {}, latest: null, hist: [], fc: null, acc: null, status: null,
+               points: [], alerts: [], metric: "us_aqi", req: 0, user: null};
+const charts = {};
+let map = null, markers = {}, userMoved = false, fitting = false, fitPts = [], authWatch = false;
 
 async function get(path) {
   const r = await fetch(API + path);
   if (!r.ok) throw new Error(path + " " + r.status);
   return r.json();
 }
-function cat(a) {
-  if (a == null) return {l: "No data", c: "#667"};
-  if (a <= 50) return {l: "Good", c: "#2ecc71"};
-  if (a <= 100) return {l: "Moderate", c: "#f1c40f"};
-  if (a <= 150) return {l: "Unhealthy for sensitive groups", c: "#e67e22"};
-  if (a <= 200) return {l: "Unhealthy", c: "#e74c3c"};
-  if (a <= 300) return {l: "Very unhealthy", c: "#b070d0"};
-  return {l: "Hazardous", c: "#c0392b"};
+function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+function toast(msg) { const t = $("toast"); t.textContent = msg; t.style.display = "block"; clearTimeout(toast.h); toast.h = setTimeout(() => t.style.display = "none", 4500); }
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const theme = () => document.documentElement.dataset.theme;
+const hexA = (hex, a) => { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16 & 255},${n >> 8 & 255},${n & 255},${a})`; };
+
+/* ---------- chart plugins ---------- */
+Chart.register({
+  id: "bands",
+  beforeDatasetsDraw(chart, args, opts) {
+    if (!opts || !opts.enabled) return;
+    const {ctx, chartArea: a, scales: {y}} = chart;
+    ctx.save();
+    for (let i = 0; i < BANDS.length - 1; i++) {
+      const top = Math.max(a.top, y.getPixelForValue(BANDS[i + 1])), bottom = Math.min(a.bottom, y.getPixelForValue(BANDS[i]));
+      if (bottom <= top) continue;
+      ctx.fillStyle = hexA(CATS[i].c, theme() === "dark" ? 0.11 : 0.13);
+      ctx.fillRect(a.left, top, a.right - a.left, bottom - top);
+    }
+    ctx.restore();
+  }
+});
+Chart.register({
+  id: "nowLine",
+  afterDatasetsDraw(chart, args, opts) {
+    if (!opts || opts.index == null) return;
+    const {ctx, chartArea: a, scales: {x}} = chart, px = x.getPixelForValue(opts.index);
+    ctx.save();
+    ctx.strokeStyle = css("--muted"); ctx.setLineDash([4, 4]); ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(px, a.top); ctx.lineTo(px, a.bottom); ctx.stroke();
+    ctx.setLineDash([]); ctx.fillStyle = css("--muted"); ctx.font = "11px system-ui"; ctx.textAlign = "center";
+    ctx.fillText("now", px, a.top + 11);
+    ctx.restore();
+  }
+});
+Chart.register({
+  id: "barLabels",
+  afterDatasetsDraw(chart, args, opts) {
+    if (!opts || !opts.enabled) return;
+    const {ctx} = chart;
+    ctx.save(); ctx.fillStyle = css("--text"); ctx.font = "600 11px system-ui"; ctx.textAlign = "center";
+    chart.data.datasets.forEach((ds, i) => chart.getDatasetMeta(i).data.forEach((bar, j) => {
+      const v = ds.data[j]; if (v != null) ctx.fillText(v, bar.x, bar.y - 5);
+    }));
+    ctx.restore();
+  }
+});
+function gradient(color) {
+  return ctx => {
+    const a = ctx.chart.chartArea;
+    if (!a) return "transparent";
+    const g = ctx.chart.ctx.createLinearGradient(0, a.top, 0, a.bottom);
+    g.addColorStop(0, hexA(color, 0.30)); g.addColorStop(1, hexA(color, 0));
+    return g;
+  };
 }
-function kv(el, pairs) {
-  el.replaceChildren();
-  for (const [k, v] of pairs) {
-    const a = document.createElement("span"), b = document.createElement("span");
-    a.textContent = k; b.textContent = v; el.append(a, b);
+function baseOptions(extra = {}, yExtra = {}) {
+  Chart.defaults.font.family = getComputedStyle(document.body).fontFamily;
+  Chart.defaults.color = css("--muted");
+  return {
+    responsive: true, maintainAspectRatio: false, animation: {duration: 500},
+    interaction: {mode: "index", intersect: false},
+    plugins: {
+      legend: {labels: {color: css("--text"), usePointStyle: true, boxWidth: 8}},
+      tooltip: {backgroundColor: css("--surface"), titleColor: css("--text"), bodyColor: css("--text"), borderColor: css("--border"), borderWidth: 1, padding: 10, boxPadding: 4},
+      ...extra
+    },
+    scales: {
+      x: {ticks: {color: css("--muted"), maxTicksLimit: 8, maxRotation: 0}, grid: {display: false}},
+      y: {ticks: {color: css("--muted")}, grid: {color: css("--grid")}, ...yExtra}
+    }
+  };
+}
+function draw(id, config) { if (charts[id]) charts[id].destroy(); charts[id] = new Chart($(id), config); }
+function setEmpty(id, on, msg) { const e = $(id); if (msg) e.textContent = msg; e.hidden = !on; }
+
+/* ---------- overview ---------- */
+function renderHero() {
+  const L = state.latest, c = cat(L && L.us_aqi), city = state.byId[state.cid];
+  $("cityName").textContent = city ? city.city : "";
+  $("aqi").textContent = L && L.us_aqi != null ? L.us_aqi : "-";
+  const pill = $("cat"); pill.textContent = c.l; pill.style.background = c.c; pill.style.color = c.t;
+  $("advice").textContent = c.adv;
+  const arc = $("arc"), circ = 2 * Math.PI * 52, frac = L && L.us_aqi != null ? Math.min(L.us_aqi, 300) / 300 : 0;
+  arc.style.stroke = c.c; arc.setAttribute("stroke-dasharray", circ); arc.style.strokeDashoffset = circ * (1 - frac);
+  $("when").textContent = L ? "Hour of " + fmtFull(L.ts) + " IST" : "No data yet for this city";
+  const f = $("fresh");
+  if (L) {
+    const stamp = L.ingested_at || L.ts, mins = (Date.now() - new Date(stamp)) / 60000;
+    f.hidden = false; f.className = "fresh" + (mins > 240 ? " bad" : mins > 100 ? " warn" : "");
+    $("freshText").textContent = (mins > 100 ? "Delayed, " : "Live, ") + "updated " + ago(stamp);
+  } else f.hidden = true;
+  const rg = $("range"), vals = state.hist.slice(-24).map(h => h.us_aqi).filter(v => v != null);
+  rg.replaceChildren();
+  if (vals.length) {
+    for (const [k, v] of [["24 h low", Math.min(...vals)], ["24 h average", Math.round(vals.reduce((a, b) => a + b, 0) / vals.length)], ["24 h high", Math.max(...vals)]]) {
+      const d = el("div"), b = el("b", null, String(v)); b.style.color = cat(v).c; d.append(el("span", null, k), b); rg.append(d);
+    }
+    rg.hidden = false;
+  } else rg.hidden = true;
+  const tiles = $("tiles"); tiles.replaceChildren();
+  for (const [k, name, desc, d] of POLL) {
+    const t = el("div", "tile"), v = el("div", "v", num(L && L[k], d));
+    v.append(el("small", null, "\u00b5g/m\u00b3"));
+    t.append(el("div", "k", name), el("div", "d", desc), v);
+    if (k === "pm2_5" && L && L.pm2_5 != null) t.append(el("span", "x", (L.pm2_5 / WHO_PM25).toFixed(1) + "\u00d7 WHO 24 h guideline"));
+    tiles.append(t);
+  }
+  const w = (L && L.weather) || {}, wx = $("wx"); wx.replaceChildren();
+  for (const [label, val] of [["Temperature", num(w.temperature_2m) + " \u00b0C"], ["Humidity", num(w.relative_humidity_2m, 0) + " %"],
+      ["Wind", num(w.wind_speed_10m) + " km/h"], ["Pressure", num(w.pressure_msl, 0) + " hPa"], ["Rain", num(w.precipitation) + " mm"]]) {
+    const d = el("div"); d.append(el("b", null, val), el("span", null, label)); wx.append(d);
   }
 }
-function draw(id, type, data, y = {}) {
-  if (charts[id]) charts[id].destroy();
-  charts[id] = new Chart($(id), {type, data, options: {
-    responsive: true, maintainAspectRatio: false, animation: false,
-    plugins: {legend: {labels: {color: "#cfd9e2"}}},
-    scales: {x: {ticks: {color: "#8fa3b5", maxTicksLimit: 8}, grid: {color: "#223"}},
-             y: {ticks: {color: "#8fa3b5"}, grid: {color: "#223"}, ...y}}}});
+function renderBanner() {
+  const b = $("banner"); b.replaceChildren();
+  if (state.view !== "overview" || !state.alerts.length) { b.hidden = true; return; }
+  const mine = state.alerts.find(a => a.city_id === state.cid), others = state.alerts.filter(a => a.city_id !== state.cid), list = el("div", "list");
+  others.forEach(a => { const x = el("button", null, a.city + " " + a.aqi); x.onclick = () => go("overview", a.city_id); list.append(x); });
+  const head = mine ? "Alert for this city: AQI " + mine.aqi + "." + (others.length ? " Also above 200:" : "") : "Air quality alert, AQI above 200:";
+  b.append(el("span", "dot"), el("strong", null, head), list);
+  b.hidden = false;
 }
-function toast(msg) { const t = $("toast"); t.textContent = msg; t.style.display = "block"; setTimeout(() => t.style.display = "none", 4000); }
 
-async function loadCity(cid) {
-  const [latest, hist, fc, acc] = await Promise.all([
-    get("/latest?city=" + cid).catch(() => null), get("/history?city=" + cid + "&hours=72").catch(() => []),
-    get("/forecast?city=" + cid).catch(() => null), get("/accuracy?city=" + cid).catch(() => null)]);
-  const c = cat(latest && latest.us_aqi);
-  $("aqi").textContent = latest ? latest.us_aqi : "-";
-  $("cat").textContent = c.l; $("cat").style.background = c.c;
-  $("when").textContent = latest ? "Hour of " + fmt(latest.ts) + " IST" : "No data yet";
-  kv($("poll"), [["PM2.5", num(latest && latest.pm2_5)], ["PM10", num(latest && latest.pm10)], ["NO2", num(latest && latest.no2)],
-                 ["SO2", num(latest && latest.so2)], ["O3", num(latest && latest.o3)], ["CO", num(latest && latest.co, 0)]]);
-  const w = (latest && latest.weather) || {};
-  kv($("wx"), [["Temperature", num(w.temperature_2m) + " C"], ["Humidity", num(w.relative_humidity_2m, 0) + " %"],
-               ["Wind", num(w.wind_speed_10m) + " km/h"], ["Pressure", num(w.pressure_msl, 0) + " hPa"], ["Rain", num(w.precipitation) + " mm"]]);
-
-  const labels = hist.map(h => fmt(h.ts));
-  draw("trend", "line", {labels, datasets: [{label: "US AQI", data: hist.map(h => h.us_aqi), borderColor: "#4aa3ff", pointRadius: 0, tension: .25}]});
-  draw("pm", "line", {labels, datasets: [{label: "PM2.5", data: hist.map(h => h.pm2_5), borderColor: "#e67e22", pointRadius: 0, tension: .25}]});
-
-  const H = hist.slice(-24), F = fc ? fc.hours : [];
-  draw("fc", "line", {labels: [...H.map(h => fmt(h.ts)), ...F.map(h => fmt(h.ts))], datasets: [
-    {label: "Actual", data: [...H.map(h => h.us_aqi), ...F.map(() => null)], borderColor: "#2ecc71", pointRadius: 2},
-    {label: "Forecast", data: [...H.map((h, i) => i === H.length - 1 ? h.us_aqi : null), ...F.map(h => h.us_aqi)], borderColor: "#e74c3c", borderDash: [6, 4], pointRadius: 2}]});
-
-  renderAccuracy(acc);
-  renderBanner(cid);
+/* ---------- trends ---------- */
+function renderTrend() {
+  const H = state.hist, m = state.metric;
+  document.querySelectorAll("#seg button").forEach(b => b.classList.toggle("on", b.dataset.m === m));
+  if (!H.length) { if (charts.trend) { charts.trend.destroy(); delete charts.trend; } setEmpty("trendEmpty", true); return; }
+  setEmpty("trendEmpty", false);
+  const color = m === "us_aqi" ? css("--accent") : m === "pm2_5" ? "#f08c2e" : "#9a86f5";
+  draw("trend", {type: "line", data: {labels: H.map(h => fmtAxis(h.ts)), datasets: [{
+      label: MLABEL[m], data: H.map(h => h[m]), borderColor: color, backgroundColor: gradient(color), fill: true,
+      pointRadius: 0, pointHoverRadius: 4, borderWidth: 2.2, tension: 0.3}]},
+    options: baseOptions({bands: {enabled: m === "us_aqi"}, legend: {display: false}})});
 }
-const LEADS = [["1", "1 h"], ["6", "6 h"], ["12", "12 h"], ["24", "24 h"], ["all", "All"]];
+function renderForecast() {
+  const H = state.hist.slice(-24), F = state.fc ? state.fc.hours : [], box = $("insights");
+  if (!H.length && !F.length) { if (charts.fc) { charts.fc.destroy(); delete charts.fc; } box.hidden = true; setEmpty("fcEmpty", true); return; }
+  setEmpty("fcEmpty", false);
+  const green = css("--accent2"), amber = css("--warn");
+  draw("fc", {type: "line", data: {
+      labels: [...H.map(h => fmtAxis(h.ts)), ...F.map(h => fmtAxis(h.ts))],
+      datasets: [
+        {label: "Actual (model analysis)", data: [...H.map(h => h.us_aqi), ...F.map(() => null)], borderColor: green, backgroundColor: gradient(green), fill: true, pointRadius: 0, pointHoverRadius: 4, borderWidth: 2.2, tension: 0.3},
+        {label: "Forecast", data: [...H.map((h, i) => i === H.length - 1 ? h.us_aqi : null), ...F.map(h => h.us_aqi)], borderColor: amber, borderDash: [6, 4], pointRadius: 0, pointHoverRadius: 4, borderWidth: 2.2, tension: 0.3}]},
+    options: baseOptions({bands: {enabled: true}, nowLine: {index: Math.max(H.length - 1, 0)}})});
+  box.replaceChildren();
+  const pts = F.filter(h => h.us_aqi != null);
+  if (pts.length) {
+    const hi = pts.reduce((a, b) => b.us_aqi > a.us_aqi ? b : a), lo = pts.reduce((a, b) => b.us_aqi < a.us_aqi ? b : a);
+    const avg = Math.round(pts.reduce((s, h) => s + h.us_aqi, 0) / pts.length);
+    for (const [label, big, small] of [["Forecast peak", hi.us_aqi, fmtAxis(hi.ts) + " IST"], ["Lowest forecast", lo.us_aqi, fmtAxis(lo.ts) + " IST"], ["24 h average", avg, cat(avg).l]]) {
+      const i = el("div", "insight"); const b = el("b", null, String(big)); b.append(el("small", null, small));
+      i.append(el("span", null, label), b); box.append(i);
+    }
+    box.hidden = false;
+  } else box.hidden = true;
+}
+
+/* ---------- accuracy ---------- */
 function table(headers, rows) {
   const t = document.createElement("table"), h = t.insertRow();
-  headers.forEach(x => { const c = document.createElement("th"); c.textContent = x; h.append(c); });
+  headers.forEach(x => h.append(el("th", null, x)));
   rows.forEach(r => { const tr = t.insertRow(); r.forEach(v => tr.insertCell().textContent = v); });
   return t;
 }
-function note(text) { const p = document.createElement("p"); p.className = "muted"; p.textContent = text; return p; }
-function renderAccuracy(acc) {
-  const el = $("acc"); el.replaceChildren();
-  if (!acc) {
-    el.append(note("Not available yet. The evaluation job runs daily and needs about a day of overlapping forecasts and observations."));
-    draw("accChart", "bar", {labels: [], datasets: []}); return;
+const LEADS = [["1", "1 h"], ["6", "6 h"], ["12", "12 h"], ["24", "24 h"], ["all", "All"]];
+function renderSummary() {
+  const box = $("accSummary"); box.replaceChildren();
+  const ev = state.status && state.status.evaluation, vs = ev && ev.vs_stations, all = vs && vs.leads && vs.leads.all;
+  if (!all || !all.forecast) { box.hidden = true; return; }
+  const f = all.forecast, p = all.persistence || {}, stats = el("div", "stats");
+  for (const [k, v, s] of [["Forecast error (MAE)", f.mae + " \u00b5g/m\u00b3", "PM2.5, all lead times"],
+                           ["Persistence baseline", p.mae != null ? p.mae + " \u00b5g/m\u00b3" : "-", "same pairs"],
+                           ["Pairs scored", f.n.toLocaleString("en-IN"), vs.stations_used + " stations, last " + ev.window_hours + " h"]]) {
+    const d = el("div", "stat"); d.append(el("span", null, k), el("b", null, v), el("small", null, s)); stats.append(d);
   }
-  const gs = acc.vs_stations, leads = ["1", "6", "12", "24"], labels = leads.map(l => l + " h");
+  const better = p.mae != null && f.mae < p.mae;
+  box.append(stats, el("p", "verdict", better
+    ? "Across all verified stations, the forecast was more accurate than the persistence baseline."
+    : "Across all verified stations, the forecast did not beat the persistence baseline in this sample. The evaluation window is short, so treat this as preliminary."));
+  box.hidden = false;
+}
+function renderAccuracy() {
+  const a = state.acc, e = $("acc"); e.replaceChildren();
+  $("split").classList.remove("single"); $("accCol").hidden = false;
+  if (!a) {
+    e.append(el("p", "muted", "No evaluation for this city yet. The evaluation job runs daily and needs overlapping forecasts and measurements."));
+    if (charts.accChart) { charts.accChart.destroy(); delete charts.accChart; }
+    setEmpty("accEmpty", true, "No data"); return;
+  }
+  setEmpty("accEmpty", false);
+  const gs = a.vs_stations, leads = ["1", "6", "12", "24"], labels = leads.map(l => l + " h");
   if (gs && gs.leads) {
-    el.append(note("PM2.5 forecast verified against OpenAQ station " + gs.station.name + " (" + gs.station.distance_km + " km away). Persistence assumes PM2.5 stays at its value when the forecast was issued; both are scored on the same pairs."));
+    e.append(el("p", "muted", "PM2.5 verified against OpenAQ station " + gs.station.name + " (" + gs.station.distance_km + " km away)."));
     const a0 = (gs.analysis || {})["0"];
-    if (a0 && a0.n >= 200) el.append(note("For reference, the model's own current analysis differs from this station by an MAE of " + a0.mae + " (" + a0.n + " pairs) at the same hour, with no forecasting involved. That is roughly the floor for any forecast error here."));
-    el.append(table(["Lead", "Forecast MAE", "Forecast RMSE", "Bias", "Persistence MAE", "Pairs"],
+    if (a0 && a0.n >= 200) e.append(el("p", "muted", "For reference, the model's own current analysis differs from this station by an MAE of " + a0.mae + " (" + a0.n + " pairs) with no forecasting involved: roughly the floor for any forecast error here."));
+    e.append(table(["Lead", "Forecast MAE", "Forecast RMSE", "Bias", "Persistence MAE", "Pairs"],
       LEADS.map(([k, l]) => { const f = (gs.leads[k] || {}).forecast, q = (gs.leads[k] || {}).persistence;
         return [l, f ? f.mae : "-", f ? f.rmse : "-", f ? f.bias : "-", q ? q.mae : "-", f ? f.n : 0]; })));
-    draw("accChart", "bar", {labels, datasets: [
-      {label: "Forecast MAE", data: leads.map(l => ((gs.leads[l] || {}).forecast || {}).mae), backgroundColor: "#4aa3ff"},
-      {label: "Persistence MAE", data: leads.map(l => ((gs.leads[l] || {}).persistence || {}).mae), backgroundColor: "#e67e22"}]});
+    draw("accChart", {type: "bar", data: {labels, datasets: [
+        {label: "Forecast MAE", data: leads.map(l => ((gs.leads[l] || {}).forecast || {}).mae), backgroundColor: css("--accent"), borderRadius: 6},
+        {label: "Persistence MAE", data: leads.map(l => ((gs.leads[l] || {}).persistence || {}).mae), backgroundColor: "#f08c2e", borderRadius: 6}]},
+      options: baseOptions({barLabels: {enabled: true}}, {beginAtZero: true, grace: "12%"})});
     return;
   }
-  el.append(note("No ground-station verification for this city yet (no reference station within 25 km, or not enough data). The table compares the forecast with the model's own later analysis, so errors can be near zero by construction."));
-  el.append(table(["Lead", "AQI MAE", "AQI RMSE", "PM2.5 MAE", "PM2.5 RMSE", "Pairs"],
-    LEADS.map(([k, l]) => { const a = (acc[k] || {}).us_aqi, p = (acc[k] || {}).pm2_5;
-      return [l, a ? a.mae : "-", a ? a.rmse : "-", p ? p.mae : "-", p ? p.rmse : "-", a ? a.n : 0]; })));
-  draw("accChart", "bar", {labels, datasets: [{label: "AQI MAE (vs model analysis)", data: leads.map(l => ((acc[l] || {}).us_aqi || {}).mae), backgroundColor: "#4aa3ff"}]});
+  $("split").classList.add("single"); $("accCol").hidden = true;
+  if (charts.accChart) { charts.accChart.destroy(); delete charts.accChart; }
+  e.append(el("p", "notice", "This city is not verified against a ground station: no reference station with fresh PM2.5 data lies within 10 km. Comparing a forecast with the same model's later analysis would show near-zero error by construction, so no accuracy figure is shown here. The network-wide result above covers the cities that do have a station."));
 }
-function renderBanner(cid) {
-  const b = $("banner");
-  if (!activeAlerts.length) { b.style.display = "none"; return; }
-  const mine = activeAlerts.find(a => a.city_id === cid);
-  b.textContent = (mine ? "ALERT for this city: AQI is " + mine.aqi + ". " : "") +
-    "Cities currently in alert: " + activeAlerts.map(a => a.city + " (" + a.aqi + ")").join(", ");
-  b.style.display = "block";
+
+/* ---------- map ---------- */
+const OSM = ["https://tile.openstreetmap.org/{z}/{x}/{y}.png", "&copy; OpenStreetMap contributors"];
+function fit() {
+  if (!map || !fitPts.length || !$("map").clientWidth) return;
+  fitting = true; map.fitBounds(fitPts, {padding: [24, 24], maxZoom: 6, animate: false}); fitting = false;
 }
-async function loadMap(select) {
-  map = L.map("map").setView([22.5, 79], 5);
-  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {maxZoom: 9, attribution: "&copy; OpenStreetMap"}).addTo(map);
-  for (const p of await get("/map")) {
-    const m = L.circleMarker([p.lat, p.lon], {radius: 9, color: "#000", weight: 1, fillColor: cat(p.us_aqi).c, fillOpacity: .85}).addTo(map);
-    const tip = document.createElement("div"); tip.textContent = p.city + ": AQI " + p.us_aqi + " (" + cat(p.us_aqi).l + ")";
-    m.bindPopup(tip);
-    m.on("click", () => { select.value = p.city_id; loadCity(p.city_id); });
+function markSelected() {
+  for (const [id, m] of Object.entries(markers)) m.setStyle(id === state.cid ? {weight: 3, color: css("--text"), radius: 12} : {weight: 1, color: "#0b1220", radius: 8});
+  if (markers[state.cid]) markers[state.cid].bringToFront();
+}
+function initMap() {
+  if (map) { map.invalidateSize(); if (!userMoved) fit(); markSelected(); return; }
+  map = L.map("map", {scrollWheelZoom: false, zoomSnap: 0.25, minZoom: 3.5, maxBounds: [[-2, 56], [44, 110]], maxBoundsViscosity: 0.6});
+  L.tileLayer(OSM[0], {maxZoom: 10, attribution: OSM[1]}).addTo(map);
+  const legend = L.control({position: "bottomleft"});
+  legend.onAdd = () => { const d = L.DomUtil.create("div", "legend"); d.innerHTML = CATS.map(c => `<div><i style="background:${c.c}"></i>${c.l}</div>`).join(""); return d; };
+  legend.addTo(map);
+  fitPts = [];
+  for (const p of state.points) {
+    if (p.us_aqi == null) continue;
+    const m = L.circleMarker([p.lat, p.lon], {radius: 8, color: "#0b1220", weight: 1, fillColor: cat(p.us_aqi).c, fillOpacity: 0.9}).addTo(map);
+    m.bindTooltip(p.city + ": AQI " + p.us_aqi + " (" + cat(p.us_aqi).l + ")");
+    m.on("click", () => go("overview", p.city_id));
+    markers[p.city_id] = m; fitPts.push([p.lat, p.lon]);
   }
+  map.invalidateSize(); fit();
+  map.on("dragstart zoomstart", () => { if (!fitting) userMoved = true; });
+  if (window.ResizeObserver) new ResizeObserver(() => { if (!$("map").clientWidth) return; map.invalidateSize(); if (!userMoved) fit(); }).observe($("map"));
+  markSelected();
 }
-async function loadFooter() {
-  get("/datasets").then(list => {
-    const el = $("datasets");
-    if (!list.length) { el.textContent = "The first nightly archive appears after the archive job runs."; return; }
-    el.replaceChildren(...list.slice(0, 10).map(f => {
-      const a = document.createElement("a"), d = document.createElement("div");
-      a.href = API + "/dataset?file=" + encodeURIComponent(f.file); a.textContent = f.file;
-      d.append(a, " (" + Math.round(f.bytes / 1024) + " KB)"); return d;
-    }));
-  }).catch(() => $("datasets").textContent = "Unavailable");
-  get("/status").then(s => kv($("status"), [
-    ["Cities with data", s.cities_with_data + " / " + s.cities_total],
-    ["Newest observation", s.newest_observation ? fmt(s.newest_observation) + " IST" : "-"],
-    ["Active alerts", s.active_alerts],
-    ["Station-verified forecasts", s.evaluation && s.evaluation.vs_stations ? s.evaluation.vs_stations.stations_used + " stations, " + ((((s.evaluation.vs_stations.leads || {}).all || {}).forecast || {}).n || 0) + " pairs" : "not yet available"]
-  ])).catch(() => {});
+function renderRankings() {
+  const pts = state.points.filter(p => p.us_aqi != null).sort((a, b) => b.us_aqi - a.us_aqi);
+  const fill = (id, arr) => {
+    const box = $(id); box.replaceChildren();
+    arr.forEach(p => {
+      const b = el("button"), dot = el("span", "dot"); dot.style.background = cat(p.us_aqi).c;
+      b.append(dot, el("span", "nm", p.city), el("span", "val", String(p.us_aqi)));
+      b.onclick = () => go("overview", p.city_id); box.append(b);
+    });
+  };
+  fill("worst", pts.slice(0, 5)); fill("best", pts.slice(-5).reverse());
+}
+async function showMap() {
+  if (!state.points.length) { try { state.points = await get("/map"); } catch (e) { toast("Could not load the map data."); return; } }
+  if (state.view !== "map") return;
+  renderRankings(); initMap();
+}
+
+/* ---------- alerts ---------- */
+async function renderAlerts() {
+  const c = state.byId[state.cid];
+  $("alertCity").textContent = "Notify me about " + (c ? c.city : "this city");
+  $("perm").textContent = "Notification" in window ? "Browser permission: " + Notification.permission + "." : "This browser does not support notifications.";
+  try { state.alerts = await get("/alerts"); } catch (e) {}
+  const box = $("alertList"); box.replaceChildren();
+  if (!state.alerts.length) { box.append(el("p", "muted", "No city is above the alert level right now.")); return; }
+  const rows = state.alerts.slice().sort((a, b) => b.aqi - a.aqi);
+  const t = table(["City", "AQI", "Since (IST)"], rows.map(a => [a.city, a.aqi, a.changed_at ? fmtFull(a.changed_at) : "-"]));
+  [...t.rows].slice(1).forEach((tr, i) => { tr.className = "click"; tr.title = "Open " + rows[i].city; tr.onclick = () => go("overview", rows[i].city_id); });
+  box.append(t);
 }
 async function enableAlerts(scope) {
   const cfg = self.FIREBASE_CONFIG;
@@ -201,22 +787,219 @@ async function enableAlerts(scope) {
     const r = await fetch("/subscribe", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({token, city_id: scope})});
     if (!r.ok) throw new Error("subscribe " + r.status);
     messaging.onMessage(m => toast((m.notification && m.notification.title) || "Air quality alert"));
-    toast("Subscribed to alerts for " + (scope === "all" ? "all cities" : scope));
+    toast("Subscribed to alerts for " + (scope === "all" ? "all cities" : (state.byId[scope] || {}).city || scope));
+    renderAlerts();
   } catch (e) { toast("Could not enable alerts: " + e.message); }
 }
 
+/* ---------- admin (Google sign-in, token checked by the API) ---------- */
+const firebaseReady = () => { const c = self.FIREBASE_CONFIG; return !!(c && !String(c.apiKey).startsWith("REPLACE") && window.firebase && firebase.auth); };
+function lockUi(msg, showSignIn, showSignOut) {
+  $("adminLocked").hidden = false; $("adminBody").hidden = true;
+  $("adminMsg").textContent = msg; $("signIn").hidden = !showSignIn; $("signOutLocked").hidden = !showSignOut;
+}
+async function adminFetch(path) {
+  const token = await state.user.getIdToken();
+  return fetch(API + path, {headers: {Authorization: "Bearer " + token}});
+}
+async function renderAdmin() {
+  if (!firebaseReady()) { lockUi("Sign-in is not configured yet (firebase-config.js).", false, false); return; }
+  if (!firebase.apps.length) firebase.initializeApp(self.FIREBASE_CONFIG);
+  if (!authWatch) { authWatch = true; firebase.auth().onAuthStateChanged(u => { state.user = u; if (state.view === "admin") renderAdmin(); }); return; }
+  if (!state.user) { lockUi("Dataset downloads and system tools are restricted to project administrators.", true, false); return; }
+  let r;
+  try { r = await adminFetch("/admin/datasets"); } catch (e) { lockUi("Could not reach the service. Try again in a moment.", false, true); return; }
+  if (r.status === 401 || r.status === 403) {
+    lockUi("Signed in as " + state.user.email + ", but this account is not authorised for the admin panel.", false, true); return;
+  }
+  if (!r.ok) { lockUi("The admin service returned an error (" + r.status + ").", false, true); return; }
+  const files = await r.json();
+  $("adminLocked").hidden = true; $("adminBody").hidden = false;
+  $("adminWho").textContent = "Signed in as " + state.user.email + ".";
+  const box = $("datasets"); box.replaceChildren();
+  if (!files.length) box.append(el("span", "muted", "No archive files yet. The first one appears after the nightly archive job runs."));
+  files.slice(0, 14).forEach(f => {
+    const row = el("div", "row"), left = el("span", null, f.file), small = el("small", null, " " + Math.round(f.bytes / 1024) + " KB");
+    left.append(small);
+    const btn = el("button", "btn", "Download"); btn.onclick = () => downloadCsv(f.file, btn);
+    row.append(left, btn); box.append(row);
+  });
+  renderStatus();
+  const p = (self.FIREBASE_CONFIG || {}).projectId || "aerotrack-515414", base = "https://console.cloud.google.com";
+  const links = $("links"); links.replaceChildren();
+  for (const [name, desc, url] of [
+      ["Cloud Scheduler", "Hourly and daily jobs", `${base}/cloudscheduler?project=${p}`],
+      ["Cloud Run", "The seven functions", `${base}/run?project=${p}`],
+      ["Firestore", "Collections and documents", `${base}/firestore/databases/-default-/data/panel?project=${p}`],
+      ["Monitoring", "Dashboards, alerts, uptime", `${base}/monitoring/dashboards?project=${p}`],
+      ["Logs", "Structured function logs", `${base}/logs/query?project=${p}`],
+      ["Cloud Storage", "CSV archive and lifecycle rule", `${base}/storage/browser?project=${p}`],
+      ["Billing", "Cost reports and budget", `${base}/billing`]]) {
+    const a = el("a"); a.href = url; a.target = "_blank"; a.rel = "noopener"; a.append(el("b", null, name), el("small", null, desc)); links.append(a);
+  }
+}
+async function downloadCsv(name, btn) {
+  btn.disabled = true;
+  try {
+    const r = await adminFetch("/admin/dataset?file=" + encodeURIComponent(name));
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const url = URL.createObjectURL(await r.blob()), a = document.createElement("a");
+    a.href = url; a.download = name; document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 3000);
+  } catch (e) { toast("Download failed: " + e.message); }
+  btn.disabled = false;
+}
+async function signIn() {
+  if (!firebaseReady()) return;
+  try { await firebase.auth().signInWithPopup(new firebase.auth.GoogleAuthProvider()); }
+  catch (e) { toast("Sign-in failed: " + (e.code || e.message)); }
+}
+const signOut = () => firebase.auth().signOut();
+function renderStatus() {
+  const s = state.status, box = $("status"); if (!box) return; box.replaceChildren();
+  if (!s) { box.append(el("span", "muted", "Unavailable")); return; }
+  const vs = s.evaluation && s.evaluation.vs_stations;
+  for (const [k, v] of [["Cities with data", s.cities_with_data + " / " + s.cities_total],
+      ["Newest observation", s.newest_observation ? fmtFull(s.newest_observation) + " IST" : "-"],
+      ["Active alerts", String(s.active_alerts)],
+      ["Station-verified", vs ? vs.stations_used + " stations, " + ((((vs.leads || {}).all || {}).forecast || {}).n || 0).toLocaleString("en-IN") + " pairs" : "not yet available"]]) {
+    const d = el("div", "stat"); d.append(el("span", null, k), el("b", null, v)); d.querySelector("b").style.fontSize = "17px"; box.append(d);
+  }
+}
+function renderSideFoot() {
+  const s = state.status, f = $("sideFoot"), t = $("sideTxt");
+  if (!s || !s.newest_observation) { t.textContent = "Data status unavailable"; return; }
+  const mins = (Date.now() - new Date(s.newest_observation)) / 60000;
+  f.className = "side-foot" + (mins > 240 ? " bad" : mins > 130 ? " warn" : "");
+  t.textContent = s.cities_with_data + "/" + s.cities_total + " cities, data from " + ago(s.newest_observation);
+  f.title = t.textContent;
+}
+
+/* ---------- navigation ---------- */
+function buildNav() {
+  const nav = $("nav"); nav.replaceChildren();
+  VIEWS.forEach(v => {
+    if (v.sep) nav.append(el("hr"));
+    const a = el("a"); a.dataset.view = v.id; a.title = v.label; a.innerHTML = v.icon;
+    a.append(el("span", "lbl", v.label)); nav.append(a);
+  });
+}
+function parseHash() {
+  const parts = location.hash.replace(/^#\/?/, "").split("/").filter(Boolean).map(x => x.toLowerCase());
+  let view = "overview", city = null;
+  if (parts.length && VBY[parts[0]]) { view = parts[0]; city = parts[1]; }
+  else if (parts.length && state.byId[parts[0]]) city = parts[0];
+  if (!state.byId[city]) city = state.cid || "delhi";
+  return {view, city};
+}
+function go(view, cid) {
+  const h = "#/" + view + "/" + (cid || state.cid || "delhi");
+  if (location.hash === h) route(); else location.hash = h;
+}
+function pickCity(cid) { go(VBY[state.view].city ? state.view : "overview", cid); }
+function applyView() {
+  const v = VBY[state.view];
+  document.querySelectorAll(".view").forEach(s => s.hidden = s.dataset.view !== state.view);
+  document.querySelectorAll("#nav a").forEach(a => {
+    const on = a.dataset.view === state.view; a.classList.toggle("on", on);
+    if (on) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+    a.href = "#/" + a.dataset.view + "/" + (state.cid || "delhi");
+  });
+  $("pageTitle").textContent = v.title || v.label; $("pageSub").textContent = v.sub;
+  $("chips").hidden = !v.city; $("cityTag").hidden = !v.city;
+  document.title = (v.title || v.label) + " | AeroTrack";
+}
+function markChips() { document.querySelectorAll("#chips .chip").forEach(c => c.classList.toggle("on", c.dataset.id === state.cid)); }
+function renderActive() {
+  const c = state.byId[state.cid]; $("cityTag").textContent = c ? c.city : "";
+  renderBanner(); markChips();
+  switch (state.view) {
+    case "overview": renderHero(); break;
+    case "trends": renderTrend(); renderForecast(); break;
+    case "accuracy": renderSummary(); renderAccuracy(); break;
+    case "map": showMap(); break;
+    case "alerts": renderAlerts(); break;
+    case "admin": renderAdmin(); break;
+  }
+}
+async function loadCity(cid) {
+  const my = ++state.req;
+  state.cid = cid; $("content").classList.add("loading"); markChips();
+  const [latest, hist, fc, acc] = await Promise.all([
+    get("/latest?city=" + cid).catch(() => null), get("/history?city=" + cid + "&hours=72").catch(() => []),
+    get("/forecast?city=" + cid).catch(() => null), get("/accuracy?city=" + cid).catch(() => null)]);
+  if (my !== state.req) return;
+  Object.assign(state, {latest, hist, fc, acc});
+  $("content").classList.remove("loading");
+  applyView(); renderActive();
+}
+async function route() {
+  const {view, city} = parseHash();
+  closeDrawer();
+  state.view = view; applyView();
+  window.scrollTo({top: 0});
+  if (city !== state.cid) { $("citySearch").value = state.byId[city].city; await loadCity(city); }
+  else renderActive();
+}
+const mobile = () => matchMedia("(max-width: 900px)").matches;
+function closeDrawer() { $("shell").classList.remove("nav-open"); if (mobile()) $("logoBtn").setAttribute("aria-expanded", "false"); }
+function toggleSidebar() {
+  const sh = $("shell");
+  if (mobile()) { const open = sh.classList.toggle("nav-open"); $("logoBtn").setAttribute("aria-expanded", String(open)); }
+  else {
+    const collapsed = sh.classList.toggle("collapsed"); $("logoBtn").setAttribute("aria-expanded", String(!collapsed));
+    try { localStorage.setItem("aerotrack-sidebar", collapsed ? "collapsed" : "open"); } catch (e) {}
+    setTimeout(() => { if (map) { map.invalidateSize(); if (!userMoved) fit(); } }, 300);
+  }
+}
+
+/* ---------- theme ---------- */
+function setTheme(t, persist) {
+  document.documentElement.dataset.theme = t;
+  if (persist) { try { localStorage.setItem("aerotrack-theme", t); } catch (e) {} }
+  $("themeBtn").innerHTML = t === "dark"
+    ? '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>'
+    : '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>';
+  if (state.cid) { renderActive(); markSelected(); }
+}
+function initTheme() {
+  let t = null;
+  try { t = localStorage.getItem("aerotrack-theme"); } catch (e) {}
+  setTheme(t || (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark"), false);
+}
+
+/* ---------- start ---------- */
 (async function init() {
-  const select = $("city");
-  const cities = await get("/cities");
-  for (const c of cities) { const o = document.createElement("option"); o.value = c.city_id; o.textContent = c.city; select.append(o); }
-  select.value = "delhi";
-  select.onchange = () => loadCity(select.value);
-  $("alertCity").onclick = () => enableAlerts(select.value);
-  $("alertAll").onclick = () => enableAlerts("all");
-  activeAlerts = await get("/alerts").catch(() => []);
-  await loadCity(select.value);
-  loadMap(select).catch(() => {});
-  loadFooter();
+  initTheme(); buildNav();
+  try { if (!mobile() && localStorage.getItem("aerotrack-sidebar") === "collapsed") { $("shell").classList.add("collapsed"); $("logoBtn").setAttribute("aria-expanded", "false"); } } catch (e) {}
+  if (mobile()) $("logoBtn").setAttribute("aria-expanded", "false");
+  $("logoBtn").onclick = toggleSidebar; $("scrim").onclick = closeDrawer;
+  $("themeBtn").onclick = () => setTheme(theme() === "dark" ? "light" : "dark", true);
+  document.querySelectorAll("#seg button").forEach(b => b.onclick = () => { state.metric = b.dataset.m; renderTrend(); });
+  $("alertCity").onclick = () => enableAlerts(state.cid); $("alertAll").onclick = () => enableAlerts("all");
+  $("signIn").onclick = signIn; $("signOut").onclick = signOut; $("signOutLocked").onclick = signOut;
+  window.addEventListener("hashchange", route);
+  document.addEventListener("keydown", e => { if (e.key === "Escape") closeDrawer(); });
+
+  let cities;
+  try { cities = await get("/cities"); } catch (e) { $("pageSub").textContent = "Could not reach the data service. Please retry in a moment."; return; }
+  state.cities = cities;
+  const list = $("cityList");
+  for (const c of cities) {
+    state.byId[c.city_id] = c; state.byName[c.city.toLowerCase()] = c;
+    const o = document.createElement("option"); o.value = c.city; list.append(o);
+  }
+  QUICK.filter(id => state.byId[id]).forEach(id => {
+    const b = el("button", "chip", state.byId[id].city); b.dataset.id = id; b.onclick = () => pickCity(id); $("chips").append(b);
+  });
+  const input = $("citySearch");
+  input.onfocus = () => input.select();
+  input.onchange = () => { const c = state.byName[input.value.trim().toLowerCase()]; if (c) { pickCity(c.city_id); input.blur(); } };
+
+  get("/status").then(s => { state.status = s; renderSideFoot(); if (state.view === "accuracy") renderSummary(); if (state.view === "admin") renderStatus(); }).catch(() => renderSideFoot());
+  state.alerts = await get("/alerts").catch(() => []);
+  if (!location.hash) history.replaceState(null, "", "#/overview/delhi");
+  await route();
 })();
 </script>
 </body>

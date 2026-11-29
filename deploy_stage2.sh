@@ -54,7 +54,7 @@ gcloud functions deploy aerotrack-ingest --gen2 --runtime=python312 --region="$R
 # Query API (public, read-only service account)
 gcloud functions deploy aerotrack-api --gen2 --runtime=python312 --region="$REGION" \
   --source=./functions/api --entry-point=api --trigger-http --allow-unauthenticated \
-  --service-account="$API_SA" --memory=256Mi --timeout=30s --max-instances=5
+  --service-account="$API_SA" --memory=512Mi --timeout=30s --max-instances=5
 API_URL=$(gcloud functions describe aerotrack-api --gen2 --region="$REGION" --format='value(serviceConfig.uri)')
 
 echo "ALERT_URL=$ALERT_URL"

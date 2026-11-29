@@ -51,8 +51,8 @@ gcloud functions deploy aerotrack-subscribe --gen2 --runtime=python312 --region=
 
 gcloud functions deploy aerotrack-api --gen2 --runtime=python312 --region="$REGION" \
   --source=./functions/api --entry-point=api --trigger-http --allow-unauthenticated \
-  --service-account="$API_SA" --memory=256Mi --timeout=30s --max-instances=5 \
-  --set-env-vars="ARCHIVE_BUCKET=${BUCKET}"
+  --service-account="$API_SA" --memory=512Mi --timeout=30s --max-instances=5 \
+  --set-env-vars="^#^ARCHIVE_BUCKET=${BUCKET}#PROJECT_ID=${PROJECT_ID}#ADMIN_EMAILS=${ADMIN_EMAILS:-}"
 
 make_job() { # name schedule service
   local url; url=$(gcloud functions describe "aerotrack-$3" --gen2 --region="$REGION" --format='value(serviceConfig.uri)')
