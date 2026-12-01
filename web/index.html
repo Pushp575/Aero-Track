@@ -616,12 +616,22 @@ function renderHero() {
     const d = el("div"); d.append(el("b", null, val), el("span", null, label)); wx.append(d);
   }
 }
+function curAqi(a) {
+  const p = state.points.find(x => x.city_id === a.city_id);
+  return p && p.us_aqi != null ? p.us_aqi : a.aqi;
+}
 function renderBanner() {
   const b = $("banner"); b.replaceChildren();
   if (state.view !== "overview" || !state.alerts.length) { b.hidden = true; return; }
-  const mine = state.alerts.find(a => a.city_id === state.cid), others = state.alerts.filter(a => a.city_id !== state.cid), list = el("div", "list");
-  others.forEach(a => { const x = el("button", null, a.city + " " + a.aqi); x.onclick = () => go("overview", a.city_id); list.append(x); });
-  const head = mine ? "Alert for this city: AQI " + mine.aqi + "." + (others.length ? " Also above 200:" : "") : "Air quality alert, AQI above 200:";
+  const mine = state.alerts.find(a => a.city_id === state.cid);
+  const others = state.alerts.filter(a => a.city_id !== state.cid).sort((x, y) => curAqi(y) - curAqi(x));
+  const list = el("div", "list");
+  others.slice(0, 5).forEach(a => { const x = el("button", null, a.city + " " + curAqi(a)); x.onclick = () => go("overview", a.city_id); list.append(x); });
+  if (others.length > 5) { const more = el("button", null, "+" + (others.length - 5) + " more"); more.onclick = () => go("alerts", state.cid); list.append(more); }
+  const now = state.latest && state.latest.us_aqi != null ? state.latest.us_aqi : (mine ? curAqi(mine) : null);
+  const head = mine
+    ? "Air quality alert for this city: AQI " + now + "." + (others.length ? " Also in alert (" + others.length + "):" : "")
+    : "Air quality alert in " + state.alerts.length + " cities:";
   b.append(el("span", "dot"), el("strong", null, head), list);
   b.hidden = false;
 }
@@ -770,8 +780,8 @@ async function renderAlerts() {
   try { state.alerts = await get("/alerts"); } catch (e) {}
   const box = $("alertList"); box.replaceChildren();
   if (!state.alerts.length) { box.append(el("p", "muted", "No city is above the alert level right now.")); return; }
-  const rows = state.alerts.slice().sort((a, b) => b.aqi - a.aqi);
-  const t = table(["City", "AQI", "Since (IST)"], rows.map(a => [a.city, a.aqi, a.changed_at ? fmtFull(a.changed_at) : "-"]));
+  const rows = state.alerts.slice().sort((a, b) => curAqi(b) - curAqi(a));
+  const t = table(["City", "AQI now", "In alert since (IST)"], rows.map(a => [a.city, curAqi(a), a.changed_at ? fmtFull(a.changed_at) : "-"]));
   [...t.rows].slice(1).forEach((tr, i) => { tr.className = "click"; tr.title = "Open " + rows[i].city; tr.onclick = () => go("overview", rows[i].city_id); });
   box.append(t);
 }
@@ -997,6 +1007,7 @@ function initTheme() {
   input.onchange = () => { const c = state.byName[input.value.trim().toLowerCase()]; if (c) { pickCity(c.city_id); input.blur(); } };
 
   get("/status").then(s => { state.status = s; renderSideFoot(); if (state.view === "accuracy") renderSummary(); if (state.view === "admin") renderStatus(); }).catch(() => renderSideFoot());
+  get("/map").then(p => { state.points = p; if (state.view === "overview") renderBanner(); if (state.view === "alerts") renderAlerts(); }).catch(() => {});
   state.alerts = await get("/alerts").catch(() => []);
   if (!location.hash) history.replaceState(null, "", "#/overview/delhi");
   await route();
